@@ -35,26 +35,30 @@ export const focusExpression = '(' + focusedEditable.toString() + ')()';
 
 // Opt-in polling. Caller supplies the currently visible target and session.
 // Never overlap requests; discard stale target results; only signal changes.
-export function startFocusPolling({enabled = false, activeTarget, evaluate, signal, interval = 400}) {
+export function startFocusPolling({enabled = false, activeTarget, evaluate, signal, interval = 400, hideDelay = 1000, now = () => performance.now()}) {
   if (!enabled) return {stop: async () => {}};
   let stopped = false, timer, pending = Promise.resolve(), last = false;
-  let candidate = false, count = 0;
+  let blurSince = null;
   async function tick() {
     try {
       const target = activeTarget();
       const result = target ? await evaluate(target, focusExpression) : false;
       if (stopped || activeTarget() !== target) return;
       const next = result === true;
-      if (next !== candidate) { candidate = next; count = 1; }
-      else count++;
-      if (count >= 2 && next !== last) {
-        await signal(next ? 'SIGUSR2' : 'SIGUSR1');
-        last = next;
+      if (next) {
+        blurSince = null;
+        if (!last) { await signal('SIGUSR2'); last = true; }
+      } else if (last) {
+        blurSince ??= now();
+        if (now() - blurSince >= hideDelay) {
+          await signal('SIGUSR1');
+          last = false;
+          blurSince = null;
+        }
       }
     } catch {
       // Retry on the next poll; do not expose document input or error contents.
-      count = 0;
-      candidate = false;
+      blurSince = null;
       if (last && !stopped) {
         try { await signal('SIGUSR1'); last = false; } catch {}
       }

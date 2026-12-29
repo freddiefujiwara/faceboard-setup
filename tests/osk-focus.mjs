@@ -42,7 +42,7 @@ test('debounce, single-flight, open/close, stop without a polling leak', async (
   const signals=[];
   const p=startFocusPolling({enabled:true,activeTarget:()=> 'home',
     evaluate:async () => { calls++; concurrent++; max=Math.max(max,concurrent); await pause(5); concurrent--; return focused; },
-    signal:async s => {signals.push(s);},interval:2});
+    signal:async s => {signals.push(s);},interval:2,hideDelay:10});
   try {
     await waitFor(()=>signals.length===1); assert.deepEqual(signals,['SIGUSR2']);
     focused=false; await waitFor(()=>signals.length===2);
@@ -72,4 +72,22 @@ test('disconnect hides keyboard without leaking a poll', async () => {
     signal:async s=>signals.push(s),interval:2});
   try { await waitFor(()=>signals.length===1); connected=false; await waitFor(()=>signals.length===2); assert.deepEqual(signals,['SIGUSR2','SIGUSR1']); }
   finally { await p.stop(); }
+});
+
+test('short blur then focus cancels pending hide; sustained blur hides once', async () => {
+  let focused=true, ms=0, samples=0;
+  const signals=[];
+  const p=startFocusPolling({enabled:true,activeTarget:()=> 'home',
+    evaluate:async()=>{samples++;return focused;},signal:async s=>signals.push(s),
+    interval:2,hideDelay:1000,now:()=>ms});
+  async function sample(){const before=samples; await waitFor(()=>samples>before); await pause(1);}
+  try {
+    await waitFor(()=>signals.length===1);
+    focused=false; ms=100; await sample(); ms=900; await sample();
+    assert.deepEqual(signals,['SIGUSR2']);
+    focused=true; await sample(); ms=1200; await sample();
+    assert.deepEqual(signals,['SIGUSR2']);
+    focused=false; await sample(); ms=2199; await sample(); assert.equal(signals.length,1);
+    ms=2200; await waitFor(()=>signals.length===2); assert.deepEqual(signals,['SIGUSR2','SIGUSR1']);
+  } finally {await p.stop();}
 });

@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""Focus an existing kiosk tab without starting or opening anything."""
+import os
+import socket
+import sys
+import time
+from pathlib import Path
+
+
+def focus(which):
+    if which not in ("home", "external"):
+        return 2
+    runtime = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+    path = Path(runtime) / "faceboard-chromium.sock"
+    message = "FOCUS_HOME" if which == "home" else "FOCUS_EXTERNAL"
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+            deadline = time.monotonic() + 3
+            conn.settimeout(3)
+            conn.connect(str(path))
+            conn.sendall((message + "\n").encode("ascii"))
+            conn.shutdown(socket.SHUT_WR)
+            response = b""
+            while not response.endswith(b"\n") and len(response) < 32:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return 1
+                conn.settimeout(remaining)
+                chunk = conn.recv(32 - len(response))
+                if not chunk:
+                    break
+                response += chunk
+        return 0 if response == b"OK\n" else 1
+    except OSError:
+        return 1
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        print("Usage: surface-web-focus home|external", file=sys.stderr)
+        sys.exit(2)
+    sys.exit(focus(sys.argv[1]))
