@@ -19,3 +19,6 @@ if [[ $(id -u) != 0 ]]; then
   HOME="$tmp" ./setup.sh surface-go2 --apply
   find "$tmp"/.faceboard-setup-backup-* -name 70-surface-buffer.conf -exec grep -q 'example old setting' {} \;
 fi
+bash -n devices/surface-go2/pending/restore-boot-session
+bash tests/boot-session.sh
+node --test tests/kiosk-tuning.mjs
