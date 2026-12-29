@@ -1,0 +1,11 @@
+name: Device audit tests
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -B tests/device-audit-test.py
+      - run: python3 -B tests/device-audit.py --help
