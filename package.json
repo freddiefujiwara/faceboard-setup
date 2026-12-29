@@ -1,0 +1,14 @@
+{
+  "name": "faceboard-setup",
+  "version": "0.1.0",
+  "description": "Reviewed Faceboard device setup profiles and pending templates",
+  "type": "module",
+  "bin": {"faceboard-setup": "bin/faceboard-setup.mjs"},
+  "files": ["bin", "setup.sh", "common", "devices", "tests", "README.md"],
+  "scripts": {"test": "node --test tests/npm-cli.mjs", "test:pack": "bash tests/npm-pack.sh", "test:all": "bash tests/all.sh"},
+  "engines": {"node": ">=24"},
+  "os": ["linux"],
+  "license": "UNLICENSED",
+  "repository": {"type": "git", "url": "git+https://github.com/freddiefujiwara/faceboard-setup.git"},
+  "publishConfig": {"access": "public", "registry": "https://registry.npmjs.org/"}
+}

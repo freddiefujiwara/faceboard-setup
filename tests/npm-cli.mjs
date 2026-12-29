@@ -1,0 +1,36 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {mkdtempSync, readdirSync, rmSync, readFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+const cli = new URL('../bin/faceboard-setup.mjs',import.meta.url);
+const run = (home,...args) => spawnSync(process.execPath,[cli.pathname,...args],
+  {encoding:'utf8',env:{...process.env,HOME:home}});
+test('list, docs, help and path are read-only; unsafe inputs rejected',()=>{
+ const home=mkdtempSync(join(tmpdir(),'faceboard-cli-test-'));
+ try {
+  assert.match(run(home,'--help').stdout,/Default: dry-run/);
+  assert.match(run(home,'--list').stdout,/thinkpad: not ready/);
+  assert.match(run(home,'--docs','surface-go2').stdout,/Surface Go 2/);
+  assert.match(run(home,'--docs','thinkpad').stdout,/ThinkPad/);
+  assert.equal(run(home,'--docs','../secret').status,2);
+  assert.equal(run(home,'surface-go2','--apply','extra').status,2);
+  assert.equal(run(home,'invalid').status,2);
+  assert.equal(run(home,'thinkpad','--apply').status,2);
+  assert.match(run(home,'--path').stdout,/faceboard-setup/);
+  assert.deepEqual(readdirSync(home),[]);
+ } finally {rmSync(home,{recursive:true,force:true});}
+});
+test('dry run is default; reviewed apply excludes pending features',()=>{
+ const home=mkdtempSync(join(tmpdir(),'faceboard-cli-test-'));
+ try {
+  assert.match(run(home,'surface-go2').stdout,/--dry-run/);
+  assert.deepEqual(readdirSync(home),[]);
+  const result=run(home,'surface-go2','--apply');
+  if(process.getuid()===0) {assert.equal(result.status,2);return;}
+  assert.equal(result.status,0,result.stderr);
+  assert.match(readFileSync(join(home,'.config/systemd/user/faceboard.service'),'utf8'),/Description=Faceboard display/);
+  assert.deepEqual(readdirSync(join(home,'.config')).sort(),['pipewire','systemd']);
+ } finally {rmSync(home,{recursive:true,force:true});}
+});

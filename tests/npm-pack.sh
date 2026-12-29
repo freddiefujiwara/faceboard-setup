@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+npm pack --pack-destination "$tmp" --json > "$tmp/pack.json"
+name=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))[0].filename' "$tmp/pack.json")
+node - "$tmp/pack.json" <<'JS'
+const fs=require('fs'), assert=require('assert');
+const files=JSON.parse(fs.readFileSync(process.argv[2],'utf8'))[0].files.map(f=>f.path);
+for(const file of ['bin/faceboard-setup.mjs','setup.sh','common/versions.env','common/home/.config/systemd/user/faceboard.service','devices/surface-go2/home/.config/pipewire/pipewire.conf.d/70-surface-buffer.conf','devices/surface-go2/pending/japanese-osk/deskintl.patch','devices/surface-go2/pending/tab-focus/surface-web-focus','tests/real-tab-focus.py','tests/tab-focus.sh','devices/surface-go2/pending/japanese-osk/WVKBD-LICENSE']) assert(files.includes(file),file);
+assert(files.every(f=>!f.startsWith('.git')&&!f.startsWith('.github/')));
+JS
+mkdir "$tmp/consumer" "$tmp/home"
+npm install --prefix "$tmp/consumer" --omit=dev --ignore-scripts --no-audit --no-fund "$tmp/$name"
+cd "$tmp/consumer"
+HOME="$tmp/home" npx --no-install faceboard-setup --help
+HOME="$tmp/home" npx --no-install faceboard-setup surface-go2
+test -z "$(ls -A "$tmp/home")"
+HOME="$tmp/home" npx --no-install faceboard-setup --docs surface-go2 | grep -q 'Surface Go 2'
+if HOME="$tmp/home" npx --no-install faceboard-setup thinkpad; then exit 1; fi
+if [[ $(id -u) != 0 ]]; then
+  HOME="$tmp/home" npx --no-install faceboard-setup surface-go2 --apply
+  test -f "$tmp/home/.config/systemd/user/faceboard.service"
+  test -f "$tmp/home/.config/pipewire/pipewire.conf.d/70-surface-buffer.conf"
+  test ! -e "$tmp/home/.config/faceboard"
+fi

@@ -38,9 +38,47 @@ The Surface profile now also contains pending, separately tested boot-session
 and Chromium tuning helpers. These are not automatically installed. Device
 reboot verification and the full controller are still pending.
 
-npm packaging of a complete setup command can be considered when the
-controller and remaining installers are reviewed. The current entry point
-is setup.sh; npm distribution would not install a complete device today.
+## npm command
+
+Use Linux with Node.js 24 and Bash.
+
+```sh
+npx faceboard-setup@latest --list
+npx faceboard-setup@latest --docs surface-go2
+npx faceboard-setup@latest surface-go2
+npx faceboard-setup@latest surface-go2 --apply
+```
+
+The default is dry-run. The apply command copies the same reviewed files
+as setup.sh and backs up existing files. It does not start services,
+install npm dependencies or the Muse SDK, change pairing, install the
+pending touchscreen or kiosk helpers, or provision a complete machine.
+ThinkPad is not ready; it is intentionally rejected. Use
+`npx faceboard-setup@latest --path` to find the installed templates.
+The command has no runtime npm dependencies or install scripts.
+The regression scripts are included; opt in to real-device tests only
+when the required kiosk controller is already installed.
+
+### Run all offline checks
+
+From the repository or the installed directory reported by --path:
+
+```sh
+npm run test:all
+```
+
+This runs the CLI, setup preview and backup, boot/session guards, volume
+notice and wake, Labwc portal templates, OSK focus, Unix socket/tab focus,
+and clean npm package install tests. The separate CI workflow also checks
+that the keyboard patch applies to the pinned upstream wvkbd source.
+The physical-device opt-in localhost fixture is
+`python3 tests/real-tab-focus.py --replace-external`; it is not included
+in automatic tests.
+
+The wvkbd layout patch retains its upstream GPL v3.0 license; see
+`devices/surface-go2/pending/japanese-osk/WVKBD-NOTICE.md`.
+No wvkbd executable is included. The original setup files have no
+declared license.
 
 ## Volume notice (pending)
 
