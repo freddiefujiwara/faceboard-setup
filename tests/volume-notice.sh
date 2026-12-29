@@ -32,7 +32,10 @@ check 'Volume: 0.00' '{"text":"音量 0%"}'
 check 'Volume: 0.85' '{"text":"音量 85%"}'
 check 'Volume: 0.846' '{"text":"音量 85%"}'
 check 'Volume: 1.00' '{"text":"音量 100%"}'
-check 'Volume: 1.50' '{"text":"音量 100%"}'
+check 'Volume: 1.05' '{"text":"音量 105%"}'
+check 'Volume: 1.50' '{"text":"音量 150%"}'
+check 'Volume: 2.00' '{"text":"音量 200%"}'
+check 'Volume: 2.90' '{"text":"音量 200%"}'
 check 'Volume: 0.85 [MUTED]' '{"text":"消音"}'
 VOLUME='unavailable' run; test ! -e "$CAPTURE"
 VOLUME='Volume: 0.85' WPCTL_ERROR=1 run; test ! -e "$CAPTURE"
