@@ -24,3 +24,4 @@ bash tests/boot-session.sh
 node --test tests/kiosk-tuning.mjs
 bash -n common/pending/faceboard-volume-notice
 bash tests/volume-notice.sh
+python3 -B tests/volume-wake.py
