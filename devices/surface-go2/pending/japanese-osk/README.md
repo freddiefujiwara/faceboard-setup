@@ -1,0 +1,51 @@
+# Japanese touchscreen keyboard
+On the Surface, wvkbd v0.20 deskintl and Fcitx5/Mozc were tested. Using
+wvkbd's `--auto` with Fcitx5 conflicts over Wayland input-method-v2.
+Without `--auto`, Japanese conversion worked: the user typed nihon and
+converted it to 日本. With a CDP focus-based keyboard controller, the
+user also confirmed automatic open and close.
+
+The pending directory `japanese-osk/` contains templates, a focus
+helper and a compact layout patch. It does not automatically install or
+change the user's configuration. Use a Labwc desktop session, not a
+headless process.
+
+1. Install Fcitx5 and Mozc: `sudo apt install --no-install-recommends fcitx5 fcitx5-mozc`.
+2. Review the templates for `~/.config/fcitx5/profile` and
+   `~/.config/fcitx5/config`. Back up existing files and merge only
+   the required items. The default layout is US, with Mozc as default
+   input method and Control+space / Hiragana_Katakana as triggers.
+3. Build the pinned upstream wvkbd v0.20 source in a separate checkout.
+   The source commit is 6b41504a0cb58fd1163fa44692398fbd61f8905f.
+   Build the binary directly (`make LAYOUT=deskintl wvkbd-deskintl`)
+   rather than the manpage target. The compact-layout patch removes
+   two function-key rows, adds @ and 日/英, and keeps Esc and Del;
+   its physical keys still need confirmation. Before building the
+   compact layout, run `git apply --check /path/to/deskintl.patch`
+   and then `git apply /path/to/deskintl.patch` at the pinned revision.
+4. Install the reviewed binary as `~/.local/bin/wvkbd-deskintl-v0.20`.
+   Back up any existing binary and service drop-in. The pending
+   `90-faceboard-deskintl.conf` is an example for the existing
+   `surface-osk.service`: it starts hidden, without --auto, and uses
+   320/420 landscape/portrait heights, no feedback.
+5. The controller uses SIGUSR2 to show and SIGUSR1 to hide:
+   `systemctl --user kill --kill-whom=main --signal=SIGUSR2 surface-osk.service`.
+   Use SIGUSR1 in the same command to hide. The controller must choose
+   the currently visible home or external CDP target, not poll a hidden
+   page. Import `focusExpression` and `startFocusPolling` from
+   `focus.mjs`, enable only in the graphical session, and supply a
+   stable target ID (homeId or externalId). Resolve homeSession or the
+   active external session, call Runtime.evaluate with that session,
+   expression and returnByValue:true, and return only result.value === true.
+   Pass the signal handler to run the systemctl command above.
+   Polling is guarded, non-overlapping, 400ms by default; two matching
+   focus samples debounce changes. Stop polling when the controller exits.
+   Cross-origin iframe focus is conservatively treated as editable when
+   its contents cannot be inspected. The helper reads no input value,
+   password, text, URL or selection.
+6. Verify input focus on home and external tabs, dismissal on blur,
+   Japanese conversion, and physical @ / 日英 keys. To roll back,
+   stop the keyboard controller polling, restore the saved binary,
+   service drop-in and Fcitx files, then reload/restart their user services.
+
+The full controller and real clean-install sequence remain pending.
