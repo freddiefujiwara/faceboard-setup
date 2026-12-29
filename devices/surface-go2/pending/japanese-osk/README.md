@@ -38,8 +38,8 @@ headless process.
    active external session, call Runtime.evaluate with that session,
    expression and returnByValue:true, and return only result.value === true.
    Pass the signal handler to run the systemctl command above.
-   Polling is guarded, non-overlapping, 400ms by default; two matching
-   focus samples debounce changes. Stop polling when the controller exits.
+   Polling is guarded, non-overlapping, 400ms by default; show immediately and wait 1000ms before hiding;
+   focus returning during that delay cancels the hide. Stop polling when the controller exits.
    Cross-origin iframe focus is conservatively treated as editable when
    its contents cannot be inspected. The helper reads no input value,
    password, text, URL or selection.
