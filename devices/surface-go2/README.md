@@ -8,7 +8,7 @@ Target: Ubuntu 26.04.1 LTS, 4 GB RAM.
 - Load an external page in a background tab. Switch when ready.
 - Return to Faceboard and close the external tab. Never start Firefox as an external-page handler.
 - Use `surface-web-open URL`. The handler starts the kiosk service if it is stopped; it waits for the local controller socket.
-- PipeWire audio buffer: 2048 frames at 48 kHz. Keep speaker volume at 100% or less.
+- PipeWire audio buffer: 2048 frames at 48 kHz. Allow physical volume keys to adjust up to 200%; do not change the current volume at setup.
 - Wake: both physical volume keys change volume normally and wake Muse only when a call is not active.
 - On-screen keyboard: wvkbd v0.20, mobintl layout, hidden until needed, auto mode, landscape 320, portrait 420, no feedback.
 - Screen remains awake while the kiosk runs.
