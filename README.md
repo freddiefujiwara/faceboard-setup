@@ -65,3 +65,25 @@ volume down and mute after the existing change succeeds as well. It is
 shared across Linux devices and does not add a device-specific face to
 the initial screen. Do not install or enable it until a Faceboard release
 supports /notice and the real device's volume/wake binding is reviewed.
+
+### Wake only when idle (pending binding)
+
+The active-call stop button uses the same ID (microphone) as the idle
+wake button. Do not use the ID or enabled flag alone to decide whether
+to wake Muse. The idle button also has the microphone icon. The stop
+button (×) does not. The shared pending predicate
+`common/pending/faceboard_volume_wake.py` checks a single matching button,
+requires the microphone icon and requires enabled to be the boolean true.
+Missing, malformed or ambiguous overlay data returns false.
+
+An existing volume-key handler should change the audio level regardless of
+call state. After a successful volume change, use the predicate with the
+current /overlay response before attempting its existing idle wake action,
+and send the volume notice independently. If the overlay request fails,
+do not wake; the volume control and notice still work. Do not press the
+stop button as a wake action. This repository does not install or enable
+the device's key binding.
+
+The Surface test confirmed that the new guard prevents a volume press
+from ending an active call. Only the predicate and mocked behavior are
+tested by this repository; the hardware-specific handler is still pending.
