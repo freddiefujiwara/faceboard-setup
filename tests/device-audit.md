@@ -55,3 +55,26 @@ The script does not verify a real reboot or the exact hardware binding.
    login and locked sessions are never bypassed. Do not automate protected
    login or unlock steps.
 6. Re-run the read-only audit after any approved hardware change.
+
+## SSH audit and measured regression evidence
+
+The audit accepts both recorded readiness formats, e.g.
+`BROWSER_READY_MS=1045` and `BROWSER_READY_MS 1045`, from the current
+boot only. Surface measured browser/home readiness 1045/1696 ms.
+
+The default static cap hint reads only the known source path
+`~/.local/bin/faceboard-volume-wake.py`; an explicit --volume-hook
+overrides it. It recognizes wpctl set-volume with a literal 2.0 limit.
+This is not a physical volume test.
+
+SSH may not provide an input context or local graphical session ID.
+The audit separately checks the current user's active local seat0
+graphical session without printing IDs or usernames, and probes only
+the Fcitx5 service state and its exact D-Bus name. Registered service
+does not establish Japanese conversion. A missing input context remains
+honest uncertainty, not an IME service failure.
+
+On the Surface, `tests/real-tab-focus.py --replace-external` returned
+exit 0 and all six markers:
+EXTERNAL_OPEN_OK, FOCUS_HOME_OK, FOCUS_EXTERNAL_OK, HOME_REFOCUS_OK,
+HOME_CLOSE_EXTERNAL_OK, SLOW_EXTERNAL_HOME_PRIORITY_OK.
