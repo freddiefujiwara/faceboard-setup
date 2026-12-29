@@ -25,3 +25,5 @@ node --test tests/kiosk-tuning.mjs
 bash -n common/pending/faceboard-volume-notice
 bash tests/volume-notice.sh
 python3 -B tests/volume-wake.py
+bash -n devices/surface-go2/pending/labwc-portal/apply.sh
+bash tests/labwc-portal.sh
