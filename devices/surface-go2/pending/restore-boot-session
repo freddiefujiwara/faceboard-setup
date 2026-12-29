@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Restore an already authenticated, unlocked session only during early boot.
+set -euo pipefail
+uptime_seconds() { local n; read -r n _ </proc/uptime; printf '%s\n' "${n%%.*}"; }
+property() { loginctl show-session "$1" --property="$2" --value; }
+eligible() {
+  [[ $(property "$1" User) == "$(id -u)" &&
+     $(property "$1" Service) == gdm-autologin &&
+     $(property "$1" Seat) == seat0 &&
+     $(property "$1" Remote) == no &&
+     $(property "$1" LockedHint) == no &&
+     $(property "$1" Class) == user ]]
+}
+greeter_active() {
+  local active
+  active=$(loginctl show-seat seat0 --property=ActiveSession --value)
+  [[ -n "$active" && "$active" != "$1" &&
+     $(property "$active" Class) == greeter &&
+     $(property "$active" Service) == gdm-launch-environment &&
+     $(property "$active" Seat) == seat0 ]]
+}
+runtime_dir() { printf "/run/user/%s\n" "$1"; }
+restore() {
+  local uid runtime session candidates=()
+  uid=$(id -u)
+  [[ "$uid" != 0 ]] || return 0
+  [[ $(uptime_seconds) -lt 90 ]] || return 0
+  runtime=$(runtime_dir "$uid")
+  [[ -d "$runtime" && ! -L "$runtime" && $(stat -c %u "$runtime") == "$uid" ]] || return 0
+  while read -r session _; do
+    [[ -n "$session" ]] && eligible "$session" && candidates+=("$session")
+  done < <(loginctl list-sessions --no-legend --no-pager)
+  [[ ${#candidates[@]} == 1 ]] || return 0
+  session=${candidates[0]}
+  # Atomic once-per-boot marker. Never remove it automatically.
+  mkdir "$runtime/faceboard-boot-session-restored" 2>/dev/null || return 0
+  sleep 20
+  [[ $(uptime_seconds) -lt 120 ]] || return 0
+  eligible "$session" && greeter_active "$session" || return 0
+  loginctl activate "$session"
+}
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then restore; fi

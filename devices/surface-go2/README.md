@@ -29,3 +29,39 @@ Target: Ubuntu 26.04.1 LTS, 4 GB RAM.
 The complete scripts for the Chromium controller, Muse wake service, volume key
 binding and keyboard build are being reviewed from the actual device. Do not
 treat this initial profile as a complete driver or pairing installer.
+
+## Kiosk controller changes
+
+The device test confirmed that the cursor is hidden on the Faceboard home page
+and horizontal swipe does not navigate back or forward. The pending helpers
+in `kiosk-tuning.mjs` record the Chromium flags and home-only CSS. Pass the
+Faceboard URL as Chromium's initial URL instead of about:blank. After Chrome
+DevTools connects, read the actual home document URL and readyState. Skip
+Page.navigate only when home is ready; otherwise navigate and wait. Keep the
+external page separate, and do not inject the home CSS on external pages.
+Log BROWSER_READY_MS and HOME_READY_MS from the same monotonic start time.
+
+On the device the old start took about 27 seconds (04:58:24–04:58:51).
+The direct-start test also took about 27 seconds (05:00:37–05:01:04):
+BROWSER_READY_MS=25932, HOME_READY_MS=26320, TWO_TAB_READY. This confirms
+the direct-start path, not a large speed improvement. The full controller
+is still not in this repository.
+
+## Boot-only login restoration (pending reboot verification)
+
+`pending/restore-boot-session` is a template only. It does not authenticate,
+change GDM settings or unlock a session. It restores an already authenticated
+local GDM autologin session only under these conditions:
+
+- The session belongs to the current non-root UID, is on seat0, is local,
+  unlocked and has the gdm-autologin service.
+- Initial boot uptime is below 90 seconds. An atomic runtime marker limits
+  the attempt to once per boot; wait 20 seconds.
+- Final uptime is below 120 seconds and the same session still meets all
+  conditions. The currently active session must be a GDM greeter, not
+  another user's session. Only then call loginctl activate.
+
+The template is deliberately not installed by setup.sh and has no enabled
+service. The mock tests exercise the guards. Review on a clean device and
+verify a real reboot before enabling it. Never use it to bypass a manual
+lock or login.

@@ -33,3 +33,11 @@ Apply the reviewed files to your own account:
 Existing files are backed up. A clean-machine install is a separate step;
 the setup does not remove other browser packages, change SSH, or restart
 the OS. Read each device README before applying changes.
+
+The Surface profile now also contains pending, separately tested boot-session
+and Chromium tuning helpers. These are not automatically installed. Device
+reboot verification and the full controller are still pending.
+
+npm packaging of a complete setup command can be considered when the
+controller and remaining installers are reviewed. The current entry point
+is setup.sh; npm distribution would not install a complete device today.

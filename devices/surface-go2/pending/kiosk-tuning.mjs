@@ -1,0 +1,19 @@
+// Pure helpers for the future Chromium controller, not a full controller.
+export const HOME_URL = 'http://127.0.0.1:2525/';
+export const HOME_CSS = 'html, body, * { cursor: none !important; } html, body { overscroll-behavior-x: none; }';
+export function browserArgs() {
+  return ['--overscroll-history-navigation=0',
+    '--disable-features=OverscrollHistoryNavigation,TouchpadOverscrollHistoryNavigation', HOME_URL];
+}
+export function homeReady(document) {
+  return document?.url === HOME_URL && ['interactive', 'complete'].includes(document.readyState);
+}
+export function homeCss(document) {
+  return document?.url === HOME_URL ? HOME_CSS : '';
+}
+// Times use monotonic milliseconds from one controller boot.
+export function readinessLog(label, start, end) {
+  if (!['BROWSER_READY_MS', 'HOME_READY_MS'].includes(label) ||
+      !Number.isFinite(start) || !Number.isFinite(end) || end < start) throw new Error('Invalid readiness time');
+  return label + '=' + Math.round(end - start);
+}
