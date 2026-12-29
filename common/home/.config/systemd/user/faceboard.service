@@ -1,0 +1,8 @@
+[Unit]
+Description=Faceboard display
+[Service]
+WorkingDirectory=%h/faceboard
+ExecStart=%h/.local/bin/mise exec -- %h/faceboard/node_modules/.bin/faceboard serve --port 2525
+Restart=on-failure
+[Install]
+WantedBy=default.target
