@@ -65,3 +65,52 @@ The template is deliberately not installed by setup.sh and has no enabled
 service. The mock tests exercise the guards. Review on a clean device and
 verify a real reboot before enabling it. Never use it to bypass a manual
 lock or login.
+
+## Labwc portal startup tuning (opt-in)
+
+On the tested Labwc desktop (`labwc:wlroots`), the default portal
+selection `default=wlr;*` attempted to activate the GNOME portal and
+timed out after 25 seconds. Selecting GTK alone or masking the GNOME
+service did not solve it. The verified fix uses the GTK portal and
+keeps GNOME Keyring in a dedicated per-user backend directory.
+It does not mask GNOME, change system descriptors, or disable security
+services. The Labwc-specific Inhibit portal is not selected; screen
+wake behavior is managed separately by the kiosk.
+
+Use this only for an account dedicated to Labwc, not a shared GNOME
+desktop account. Roll back before switching its desktop environment.
+The helper refuses a non-Labwc desktop or an existing conflicting
+configuration. It does not install packages or restart services.
+
+```sh
+bash devices/surface-go2/pending/labwc-portal/apply.sh
+bash devices/surface-go2/pending/labwc-portal/apply.sh --apply
+systemctl --user daemon-reload
+systemctl --user restart --no-block xdg-desktop-portal.service
+```
+
+Verify Settings.Read:
+
+```sh
+time gdbus call --session --dest org.freedesktop.portal.Desktop \
+  --object-path /org/freedesktop/portal/desktop \
+  --method org.freedesktop.portal.Settings.Read org.freedesktop.appearance color-scheme
+```
+
+The actual Surface test returned in 0.074s. Chromium home readiness
+improved from 26.31s to 1.485s; browser readiness was 0.938s.
+The earlier GNOME service mask was removed. Do not add a service mask.
+
+Rollback the unchanged managed files and restart the portal:
+
+```sh
+bash devices/surface-go2/pending/labwc-portal/apply.sh --rollback
+systemctl --user daemon-reload
+systemctl --user restart --no-block xdg-desktop-portal.service
+```
+
+If the helper refuses an existing or edited configuration, review it
+manually. Never delete another application's settings. The script only
+removes an unchanged installation that it owns; its configuration and
+symlink paths are listed in the script. This opt-in helper is not part
+of the default setup.sh installation.
