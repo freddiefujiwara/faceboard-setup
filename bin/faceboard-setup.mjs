@@ -1,0 +1,41 @@
+#!/usr/bin/env node
+import {readFileSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
+import {spawnSync} from 'node:child_process';
+import {join} from 'node:path';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const profiles = ['surface-go2', 'thinkpad'];
+const args = process.argv.slice(2);
+const help = `Usage: faceboard-setup surface-go2 [--dry-run|--apply]
+       faceboard-setup --list
+       faceboard-setup --docs PROFILE
+       faceboard-setup --path
+
+Default: dry-run. The profiles are not complete device installers.
+ThinkPad is not ready. Pending templates are not enabled automatically.`;
+function main() {
+  if (!args.length || args.length === 1 && ['--help','-h'].includes(args[0])) {
+    console.log(help); return 0;
+  }
+  if (args.length === 1 && args[0] === '--list') {
+    console.log('surface-go2: reviewed partial profile\nthinkpad: not ready'); return 0;
+  }
+  if (args.length === 1 && args[0] === '--path') {
+    console.log(root); return 0;
+  }
+  if (args.length === 2 && args[0] === '--docs' && profiles.includes(args[1])) {
+    console.log(readFileSync(join(root,'devices',args[1],'README.md'),'utf8')); return 0;
+  }
+  if (!profiles.includes(args[0]) || args.length > 2 ||
+      (args[1] && !['--dry-run','--apply'].includes(args[1]))) {
+    console.error(help); return 2;
+  }
+  if (process.platform !== 'linux') {
+    console.error('Linux is required for device setup.'); return 2;
+  }
+  const result = spawnSync('bash', [join(root,'setup.sh'),args[0],args[1] || '--dry-run'], {stdio:'inherit'});
+  if (result.error) { console.error('Could not start bash.'); return 1; }
+  return result.status ?? 1;
+}
+process.exitCode = main();

@@ -1,0 +1,45 @@
+name: Publish faceboard-setup to npm
+on:
+  push:
+    tags:
+      - 'v*'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: Verify release commit and version
+        run: |
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main
+          node -e 'const p=require("./package.json"); if(p.name!=="faceboard-setup" || p.private || "v"+p.version!==process.env.GITHUB_REF_NAME || !/^\d+\.\d+\.\d+$/.test(p.version)) throw Error("Wrong package or version")'
+      - name: Require exact main CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for workflow in npm-package.yml ci.yml japanese-osk.yml tab-focus.yml; do
+            count=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs" -f head_sha="$GITHUB_SHA" -f event=push -f branch=main --jq '[.workflow_runs[] | select(.conclusion == "success")] | length')
+            test "$count" -gt 0
+          done
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm test
+      - run: npm run test:pack
+      - name: Install trusted publishing capable npm
+        run: npm install --global npm@11.15.0 --ignore-scripts
+      - name: Pack and publish
+        run: |
+          package=$(npm pack --json --pack-destination "$RUNNER_TEMP" | node -p 'JSON.parse(require("fs").readFileSync(0,"utf8"))[0].filename')
+          npm publish "$RUNNER_TEMP/$package" --access public --ignore-scripts
