@@ -69,11 +69,13 @@ npm run test:all
 
 This runs the CLI, setup preview and backup, boot/session guards, volume
 notice and wake, Labwc portal templates, OSK focus, Unix socket/tab focus,
-and clean npm package install tests. The separate CI workflow also checks
+read-only device audit classification, and clean npm package install tests. The separate CI workflow also checks
 that the keyboard patch applies to the pinned upstream wvkbd source.
 The physical-device opt-in localhost fixture is
 `python3 tests/real-tab-focus.py --replace-external`; it is not included
-in automatic tests.
+in automatic tests. On the installed device, run the read-only health audit
+with `python3 tests/device-audit.py --surface-go2`. See
+`tests/device-audit.md` for the full physical regression checklist.
 
 The wvkbd layout patch retains its upstream GPL v3.0 license; see
 `devices/surface-go2/pending/japanese-osk/WVKBD-NOTICE.md`.
