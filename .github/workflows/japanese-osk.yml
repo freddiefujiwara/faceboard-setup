@@ -1,0 +1,18 @@
+name: Japanese OSK tests
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: bash tests/japanese-osk.sh
+      - name: Verify pinned layout patch
+        run: |
+          git clone --depth 1 --branch v0.20 https://github.com/jjsullivan5196/wvkbd.git "$RUNNER_TEMP/wvkbd"
+          test "$(git -C "$RUNNER_TEMP/wvkbd" rev-parse HEAD)" = 6b41504a0cb58fd1163fa44692398fbd61f8905f
+          git -C "$RUNNER_TEMP/wvkbd" apply --check "$GITHUB_WORKSPACE/devices/surface-go2/pending/japanese-osk/deskintl.patch"
