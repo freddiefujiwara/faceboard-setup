@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Run only after the existing volume handler successfully changes the sink.
+# This optional UI notice must never break audio controls or wake handling.
+set -u
+export LC_ALL=C
+volume=$(timeout 1s wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null) || exit 0
+if [[ $volume =~ ^Volume:[[:space:]]+([0-9]+([.][0-9]+)?)([[:space:]]+\[MUTED\])?[[:space:]]*$ ]]; then
+  level=${BASH_REMATCH[1]}
+  if [[ -n ${BASH_REMATCH[3]} ]]; then
+    text='消音'
+  else
+    percent=$(awk -v level="$level" 'BEGIN {
+      if (level >= 1) print 100;
+      else if (level <= 0) print 0;
+      else printf "%d\n", int(level * 100 + 0.5)
+    }') || exit 0
+    text="音量 ${percent}%"
+  fi
+else
+  exit 0
+fi
+# The text contains only a fixed Japanese label and a bounded integer.
+curl --silent --fail --max-time 1 --request POST \
+  --header 'X-Faceboard: 1' --header 'Content-Type: application/json' \
+  --data "{\"text\":\"$text\"}" http://127.0.0.1:2525/notice >/dev/null 2>&1 || :
