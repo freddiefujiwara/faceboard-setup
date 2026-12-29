@@ -2,6 +2,7 @@
 """Read-only Surface kiosk health report. No service starts, configuration writes,
 browser profile reads, or voice calls. Optional probes never print raw output."""
 import argparse
+import ast
 import json
 import os
 from pathlib import Path
@@ -57,7 +58,7 @@ def volume_level(output):
 def ready_times(output):
     values = {}
     for line in (output or "").splitlines():
-        match = re.fullmatch(r"(BROWSER_READY_MS|HOME_READY_MS)=([0-9]{1,7})", line.strip())
+        match = re.fullmatch(r"(BROWSER_READY_MS|HOME_READY_MS)(?:=|[ \t]+)([0-9]{1,7})", line.strip())
         if match:
             values[match[1]] = int(match[2])
     return values
@@ -65,8 +66,51 @@ def ready_times(output):
 
 def cap_status(text):
     # Static hint only; never execute or print a handler's source.
-    matches = re.findall(r"(?:['\"]?-l['\"]?\s*,?\s*['\"]?)([12]\.0)\b", text or "")
+    # Parse literal argv arrays in Python source, including absolute wpctl paths.
+    text = text or ""
+    matches = []
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        tree = None
+    if tree is not None:
+        for node in ast.walk(tree):
+            if not isinstance(node, (ast.List, ast.Tuple)):
+                continue
+            args = [element.value if isinstance(element, ast.Constant)
+                    and isinstance(element.value, str) else None for element in node.elts]
+            if len(args) < 3 or Path(args[0] or "").name != "wpctl" or args[1] != "set-volume":
+                continue
+            for i, arg in enumerate(args[:-1]):
+                if arg in ("-l", "--limit"):
+                    matches.append(args[i+1])
+    else:
+        # Shell snippets must name wpctl set-volume before the cap option.
+        matches = re.findall(r"(?:^|\s)(?:/[^\s]+/)?wpctl\s+set-volume[^\n;]*?\s(?:-l|--limit)\s+['\"]?([12]\.0)(?:['\"]|\s|$)", text)
+    # Also accept a literal argument fragment for callers inspecting only options.
+    if not matches:
+        fragment = re.fullmatch(r"\s*\[['\"](?:-l|--limit)['\"],\s*['\"]([12]\.0)['\"]\]\s*", text)
+        if fragment:
+            matches = [fragment[1]]
     return "200%" if matches and set(matches) == {"2.0"} else "100%" if matches and set(matches) == {"1.0"} else None
+
+
+def own_graphical_session(probe, uid):
+    # List only session identifiers and numeric UIDs; never print raw output.
+    for line in (probe("loginctl", "list-sessions", "--no-legend", "--no-pager") or "").splitlines():
+        fields = line.split()
+        if len(fields) < 2 or fields[1] != str(uid) or not re.fullmatch(r"[A-Za-z0-9_-]+", fields[0]):
+            continue
+        session = fields[0]
+        props = {key: probe("loginctl", "show-session", session, "--property=" + key, "--value")
+                 for key in ("User", "Seat", "Remote", "Active", "Type", "LockedHint", "Service", "Class", "State")}
+        if (props["User"] == str(uid) and props["Seat"] == "seat0" and props["Remote"] == "no"
+            and props["Active"] == "yes" and props["Type"] in ("wayland", "x11")
+            and props["Class"] == "user" and props["State"] == "active"):
+            if props["LockedHint"] == "no" and props["Service"] == "gdm-autologin":
+                return "active unlocked autologin session"
+            return "active graphical session; not verified as unlocked autologin"
+    return None
 
 
 def audit(probe=run, health_probe=health, home=None, volume_hook=None,
@@ -100,9 +144,9 @@ def audit(probe=run, health_probe=health, home=None, volume_hook=None,
             f"{elapsed:.3f}s" if value else "unavailable")
     else:
         add("Portal Settings.Read", "WARN", "skipped because portal is not active")
-    ready = ready_times(probe("journalctl", "--user", "-u", "faceboard-kiosk.service",
+    ready = ready_times(probe("journalctl", "--user", "-b", "-u", "faceboard-kiosk.service",
                              "-n", "200", "--no-pager", "-o", "cat",
-                             "--grep=^(BROWSER_READY_MS|HOME_READY_MS)=[0-9]+$"))
+                             "--grep=^(BROWSER_READY_MS|HOME_READY_MS)(=|[[:space:]]+)[0-9]+$"))
     for field in ("BROWSER_READY_MS", "HOME_READY_MS"):
         value = ready.get(field)
         add(field, "PASS" if value is not None else "WARN",
@@ -111,11 +155,11 @@ def audit(probe=run, health_probe=health, home=None, volume_hook=None,
     add("Current volume", "PASS" if volume is not None else "WARN",
         f"{volume[0]}%" + (" muted" if volume[1] else "") if volume else "unavailable")
     cap = None
-    if volume_hook is not None:
-        try:
-            cap = cap_status(volume_hook.read_text())
-        except OSError:
-            pass
+    volume_hook = volume_hook or home / ".local/bin/faceboard-volume-wake.py"
+    try:
+        cap = cap_status(volume_hook.read_text())
+    except OSError:
+        pass
     add("Volume cap static hint", "PASS" if cap == "200%" else "WARN", cap or "not verified")
     # Match only enable flag; do not output autologin username.
     try:
@@ -139,12 +183,26 @@ def audit(probe=run, health_probe=health, home=None, volume_hook=None,
             "local unlocked autologin" if eligible else "not eligible or unavailable")
     else:
         add("Current session eligibility", "WARN", "no current session identifier")
+    graphical = own_graphical_session(probe, os.getuid())
+    add("Own graphical session", "PASS" if graphical else "WARN", graphical or "not verified")
     marker = boot_marker or Path(f"/run/user/{os.getuid()}/faceboard-boot-session-restored")
     add("Boot restoration marker", "PASS" if marker.is_dir() else "WARN",
         "present" if marker.is_dir() else "absent; may be expected after manual login")
     ime = probe("fcitx5-remote")
-    add("Fcitx5", "PASS" if ime in ("1", "2") else "WARN",
-        {"1":"inactive input method", "2":"active input method"}.get(ime, "not available"))
+    ime_service = probe("systemctl", "--user", "is-active", "faceboard-ime.service") == "active"
+    add("Fcitx5 service", "PASS" if ime_service else "WARN",
+        "active" if ime_service else "not active or unavailable")
+    registered = probe("busctl", "--user", "call", "org.freedesktop.DBus",
+                       "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner",
+                       "s", "org.fcitx.Fcitx5") == "b true"
+    add("Fcitx5 D-Bus name", "PASS" if registered else "WARN",
+        "registered" if registered else "not verified")
+    input_known = ime in ("1", "2") or (ime == "0" and registered)
+    add("Fcitx5 input method", "PASS" if input_known else "WARN",
+        {"0":"no active input context; Japanese conversion not checked",
+         "1":"inactive input method", "2":"active input method"}.get(
+            ime, "service registered; input state unavailable in this session" if registered else
+            "service active; input state unavailable in this session" if ime_service else "not available"))
     return rows
 
 
@@ -155,7 +213,7 @@ def exit_code(rows):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--surface-go2", action="store_true", required=True)
-    parser.add_argument("--volume-hook", type=Path, help="Optional existing volume handler source; check cap statically only.")
+    parser.add_argument("--volume-hook", type=Path, help="Optional volume handler source (default ~/.local/bin/faceboard-volume-wake.py); static check only.")
     args = parser.parse_args()
     rows = audit(volume_hook=args.volume_hook)
     for name, status, detail in rows:
