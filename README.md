@@ -41,3 +41,27 @@ reboot verification and the full controller are still pending.
 npm packaging of a complete setup command can be considered when the
 controller and remaining installers are reviewed. The current entry point
 is setup.sh; npm distribution would not install a complete device today.
+
+## Volume notice (pending)
+
+The common Linux helper `common/pending/faceboard-volume-notice` reads the
+actual PipeWire sink level with wpctl after a successful audio adjustment.
+It rounds to a percentage, clamps it to 0–100, and shows 消音 when muted.
+It posts a short notice to the local Faceboard /notice endpoint. Audio
+commands and Muse wake behavior remain independent. A failed volume read,
+unsupported notice endpoint or network failure does not stop the handler.
+
+After a successful existing volume change, call this helper, for example:
+
+```sh
+if wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+; then
+  # Keep the existing idle-only Muse wake handling here, unchanged.
+  /path/to/faceboard-volume-notice
+fi
+```
+
+The helper does not change the volume or wake Muse itself. Run it for
+volume down and mute after the existing change succeeds as well. It is
+shared across Linux devices and does not add a device-specific face to
+the initial screen. Do not install or enable it until a Faceboard release
+supports /notice and the real device's volume/wake binding is reviewed.

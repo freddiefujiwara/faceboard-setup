@@ -22,3 +22,5 @@ fi
 bash -n devices/surface-go2/pending/restore-boot-session
 bash tests/boot-session.sh
 node --test tests/kiosk-tuning.mjs
+bash -n common/pending/faceboard-volume-notice
+bash tests/volume-notice.sh
