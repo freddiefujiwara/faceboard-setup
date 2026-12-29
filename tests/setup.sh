@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+bash -n setup.sh
+sh -n devices/surface-go2/pending/surface-web-open
+sh -n devices/surface-go2/pending/faceboard-kiosk
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+HOME="$tmp" ./setup.sh surface-go2 --dry-run
+test -z "$(ls -A "$tmp")"
+if HOME="$tmp" ./setup.sh thinkpad; then exit 1; fi
+if HOME="$tmp" ./setup.sh invalid; then exit 1; fi
+if [[ $(id -u) != 0 ]]; then
+  HOME="$tmp" ./setup.sh surface-go2 --apply
+  cmp common/home/.config/systemd/user/faceboard.service "$tmp/.config/systemd/user/faceboard.service"
+  cfg="$tmp/.config/pipewire/pipewire.conf.d/70-surface-buffer.conf"
+  grep -q 'default.clock.quantum = 2048' "$cfg"
+  printf 'example old setting\n' > "$cfg"
+  HOME="$tmp" ./setup.sh surface-go2 --apply
+  find "$tmp"/.faceboard-setup-backup-* -name 70-surface-buffer.conf -exec grep -q 'example old setting' {} \;
+fi

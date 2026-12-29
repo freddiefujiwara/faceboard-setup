@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+: "${1:?Usage: surface-web-open URL}"
+systemctl --user start faceboard-kiosk.service
+for n in $(seq 1 45); do
+  if ss -xlH | grep -Fq "$XDG_RUNTIME_DIR/faceboard-chromium.sock"; then
+    exec "$HOME/.local/share/mise/installs/node/24/bin/node" "$HOME/.local/bin/faceboard-chromium.mjs" open "$1"
+  fi
+  sleep 1
+done
+echo 'Faceboard Chromium did not become ready.' >&2
+exit 1

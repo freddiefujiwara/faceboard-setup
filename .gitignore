@@ -1,0 +1,8 @@
+.env
+*.key
+*.pem
+*.token
+.snapshot.b64
+pairing.json
+node_modules/
+.venv*/

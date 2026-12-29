@@ -1,0 +1,3 @@
+#!/bin/sh
+set -eu
+exec "$HOME/.local/bin/surface-web-open" "${1:-http://127.0.0.1:2525/}"
