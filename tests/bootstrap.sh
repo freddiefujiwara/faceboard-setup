@@ -44,7 +44,7 @@ case "$1" in
 esac
 SH
 chmod +x "$HOME/.local/bin/mise" "$tmp/bin/systemctl"
-node bin/faceboard-setup.mjs bootstrap | grep -q 'Faceboard 1.0.11'
+node bin/faceboard-setup.mjs bootstrap | grep -q 'Faceboard 1.0.12'
 [[ ! -e "$HOME/.config" && ! -e "$HOME/.local/share" ]]
 if [[ $(id -u) == 0 ]]; then echo 'Apply must not run as root'; exit 0; fi
 mkdir -p "$HOME/.config/systemd/user"
@@ -67,6 +67,7 @@ curl -fsS http://127.0.0.1:2525/health | python3 -c 'import json,sys; assert jso
 curl -fsS http://127.0.0.1:2525/ | grep -q 'updates-check'
 curl -fsS -H 'X-Faceboard: 1' -H 'Content-Type: application/json' -d '{"action":"status"}' http://127.0.0.1:2525/settings | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x["ok"] and x["capabilities"]["updates"] and not x["capabilities"]["kiosk"] and not x["capabilities"].get("keyboard")'
 test -f "$HOME/.local/share/faceboard-app/app/node_modules/faceboard-setup/common/pending/settings/update_inventory.py"
+node -e 'const p=process.argv[1];for(const [n,v] of [["faceboard","1.0.12"],["faceboard-ui","1.0.5"]]) { if(require(p+"/"+n+"/package.json").version!==v)process.exit(1); }' "$HOME/.local/share/faceboard-app/app/node_modules"
 python3 -c 'import json,sys; x=json.load(open(sys.argv[1])); assert x["dependencies"]["faceboard-setup"].startswith("file:faceboard-setup-")' "$HOME/.local/share/faceboard-app/app/package.json"
 cp "$HOME/.config/systemd/user/faceboard.service" "$tmp/unit.before"
 if node bin/faceboard-setup.mjs bootstrap --apply; then exit 1; fi
