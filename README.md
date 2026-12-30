@@ -16,6 +16,27 @@ keyboard build still need individual review and a clean-device test.
 Do not add private keys, pairing files, passwords, access tokens, private
 IP addresses, or browser profiles to this repository.
 
+## Clean Ubuntu: common bootstrap
+
+Install mise at `~/.local/bin/mise` first.
+Run these as the desktop user:
+
+```sh
+mise use -g node@24.24.0 python@3.14.11
+npx faceboard-setup@latest bootstrap --apply
+```
+
+Omit `--apply` to preview. The command installs the exact published
+Faceboard version, the local settings helper, and a user systemd service.
+It starts Faceboard and checks its local health. Open
+`http://127.0.0.1:2525/` in your browser.
+
+It refuses any existing Faceboard service or app directory.
+It does not use sudo, install OS packages or browsers, change Wi-Fi,
+enable kiosk, or pair an AI. Surface and ThinkPad can share this base.
+The device-specific desktop and AI setup remains a separate step.
+A device-profile apply keeps the bootstrap service.
+
 ## Usage
 
 Preview the configuration without making any changes:
@@ -49,7 +70,7 @@ npx faceboard-setup@latest surface-go2
 npx faceboard-setup@latest surface-go2 --apply
 ```
 
-The default is dry-run. The apply command copies the same reviewed files
+The device-profile default is dry-run. Its apply command copies the same reviewed files
 as setup.sh and backs up existing files. It does not start services,
 install npm dependencies or the Muse SDK, change pairing, install the
 pending touchscreen or kiosk helpers, or provision a complete machine.
