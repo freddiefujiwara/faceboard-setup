@@ -8,7 +8,7 @@ name=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))[0
 node - "$tmp/pack.json" <<'JS'
 const fs=require('fs'), assert=require('assert');
 const files=JSON.parse(fs.readFileSync(process.argv[2],'utf8'))[0].files.map(f=>f.path);
-for(const file of ['bin/faceboard-setup.mjs','setup.sh','common/versions.env','common/home/.config/systemd/user/faceboard.service','devices/surface-go2/home/.config/pipewire/pipewire.conf.d/70-surface-buffer.conf','devices/surface-go2/pending/japanese-osk/deskintl.patch','devices/surface-go2/pending/tab-focus/surface-web-focus','tests/real-tab-focus.py','tests/tab-focus.sh','tests/device-audit.py','tests/device-audit-test.py','tests/device-audit.md','tests/all.sh','devices/surface-go2/pending/japanese-osk/WVKBD-LICENSE']) assert(files.includes(file),file);
+for(const file of ['bin/faceboard-setup.mjs','setup.sh','common/versions.env','common/home/.config/systemd/user/faceboard.service','devices/surface-go2/home/.config/pipewire/pipewire.conf.d/70-surface-buffer.conf','devices/surface-go2/pending/japanese-osk/deskintl.patch','devices/surface-go2/pending/tab-focus/surface-web-focus','tests/real-tab-focus.py','tests/tab-focus.sh','tests/device-audit.py','tests/device-audit-test.py','common/pending/settings/faceboard-settings','tests/device-settings-test.py','tests/device-audit.md','tests/all.sh','devices/surface-go2/pending/japanese-osk/WVKBD-LICENSE']) assert(files.includes(file),file);
 assert(files.every(f=>!f.startsWith('.git')&&!f.startsWith('.github/')));
 JS
 mkdir "$tmp/consumer" "$tmp/home"

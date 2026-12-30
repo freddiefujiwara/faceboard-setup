@@ -22,3 +22,15 @@ test('CSS is home only; timings are monotonic', () => {
   assert.throws(()=>readinessLog('HOME_READY_MS',10,9));
   assert.throws(()=>readinessLog('unknown',0,1));
 });
+
+test('mode file keeps default kiosk and cleanly toggles full-screen flags',async()=>{
+  const {kioskMode,applyKioskMode}=await import('../devices/surface-go2/pending/kiosk-tuning.mjs');
+  assert.equal(kioskMode(null),true);
+  assert.equal(kioskMode('{"kiosk":false}'),false);
+  assert.equal(kioskMode('{"kiosk":true}'),true);
+  assert.throws(()=>kioskMode('null'));
+  assert.throws(()=>kioskMode('{"kiosk":"yes"}'));
+  assert.throws(()=>applyKioskMode([],null));
+  assert.deepEqual(applyKioskMode(['--kiosk','--start-fullscreen','--profile-directory=Default',HOME_URL],false),['--profile-directory=Default',HOME_URL]);
+  assert.deepEqual(applyKioskMode(['--kiosk',HOME_URL],true),[HOME_URL,'--kiosk']);
+});

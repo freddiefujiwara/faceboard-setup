@@ -5,6 +5,7 @@ npm test
 bash tests/setup.sh
 bash tests/japanese-osk.sh
 bash tests/tab-focus.sh
+python3 -B tests/device-settings-test.py
 python3 -B tests/device-audit-test.py
 python3 -B tests/device-audit.py --help
 npm run test:pack

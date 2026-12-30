@@ -114,3 +114,14 @@ manually. Never delete another application's settings. The script only
 removes an unchanged installation that it owns; its configuration and
 symlink paths are listed in the script. This opt-in helper is not part
 of the default setup.sh installation.
+
+## Local settings
+
+The pending common settings adapter is documented in
+[common settings](../../common/pending/settings/README.md).
+The actual Chromium controller must call `kioskMode` and
+`applyKioskMode` with the user's config when launching Chrome.
+This preserves the existing profile and tab controller.
+Only after this is verified, set `FACEBOARD_SETTINGS_KIOSK_READY=1`
+in the Faceboard user service. The settings screen can then switch mode.
+The basic setup still does not install or restart services.

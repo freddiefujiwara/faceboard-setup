@@ -1,0 +1,42 @@
+# Device settings (opt-in template)
+
+Use the same Faceboard settings screen on every device.
+The Faceboard server runs this command as the local desktop user.
+The command must not run as root. It receives JSON on stdin.
+Do not expose the Faceboard server to the network.
+
+- Wi-Fi: list access points and connect to an open or personal WPA network.
+  NetworkManager must allow the desktop user to manage Wi-Fi.
+  The password goes through a private terminal. It is not in the command line.
+  No password is logged or written by this helper.
+- App restart: restart only the active local `faceboard.service`.
+- Kiosk: write the user's display mode to
+  `$XDG_CONFIG_HOME/faceboard/kiosk-mode.json` (or ~/.config).
+  The mode is only enabled when the launcher reads this file and
+  `FACEBOARD_SETTINGS_KIOSK_READY=1` is set on the Faceboard service.
+  The helper then restarts only `faceboard-kiosk.service`.
+  Leave the capability off until the device launcher supports the mode.
+
+## Manual review and install (not part of default setup)
+
+Use a Faceboard version that supports `--settings-command`.
+Install the file to a stable local path and make it executable.
+Set that absolute path as the Faceboard service's settings command.
+The service must still only bind to 127.0.0.1.
+Do not change existing services until the helper and launcher are reviewed.
+
+The surface pending kiosk tuning module documents how to read the mode.
+The complete live Chromium controller is not included in this repository.
+Test its integration on the actual device before enabling the kiosk capability.
+When the mode is off, open the same home URL with the same Chrome profile
+and controller, but omit `--kiosk` and `--start-fullscreen`. Do not switch
+desktop sessions, change autologin, or stop the display manager.
+
+A network change can interrupt remote access. On the physical tablet,
+perform the connection test from the touch screen with a test hotspot.
+Verify that saved networks survive a reboot and the keyboard can enter
+the password. Enterprise Wi-Fi, WEP, hidden SSIDs, and captive portals are
+not supported in this first version.
+
+The tests use a local fake NetworkManager/systemd boundary. They never
+change the host Wi-Fi, run systemd, or restart a real device.
