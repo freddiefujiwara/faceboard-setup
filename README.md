@@ -18,8 +18,22 @@ IP addresses, or browser profiles to this repository.
 
 ## Clean Ubuntu: common bootstrap
 
-Install mise at `~/.local/bin/mise` first.
-Run these as the desktop user:
+Start once from a fresh Ubuntu user account with an internet connection.
+Download the release installer and run it:
+
+```sh
+curl -fsSL -o faceboard-install.sh https://raw.githubusercontent.com/freddiefujiwara/faceboard-setup/v0.1.3/install.sh
+bash faceboard-install.sh --apply
+```
+
+The installer prepares missing base packages, mise, Node.js and Python.
+If curl is missing, download the same file with wget.
+It verifies the pinned mise binary against the release checksum and does not
+change existing global tool versions or shell settings.
+Only missing Ubuntu packages can ask for administrator authentication.
+The command requires the matching npm release; do not run it before that release.
+
+If mise and Node are already installed, use the npm entry point instead:
 
 ```sh
 mise use -g node@24.24.0 python@3.14.11
@@ -34,7 +48,7 @@ It starts Faceboard and checks its local health. Open
 It refuses any existing Faceboard service or app directory.
 It does not use sudo, install OS packages or browsers, change Wi-Fi,
 enable kiosk, or pair an AI. Surface and ThinkPad can share this base.
-The device-specific desktop and AI setup remains a separate step.
+The device-specific desktop, Chromium, kiosk and AI setup remains a separate step.
 A device-profile apply keeps the bootstrap service.
 
 ## Usage
@@ -80,7 +94,7 @@ The command has no runtime npm dependencies or install scripts.
 The regression scripts are included; opt in to real-device tests only
 when the required kiosk controller is already installed.
 
-### Run all offline checks
+### Run all package checks
 
 From the repository or the installed directory reported by --path:
 

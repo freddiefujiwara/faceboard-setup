@@ -30,7 +30,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for workflow in npm-package.yml ci.yml japanese-osk.yml tab-focus.yml device-audit.yml; do
+          for workflow in npm-package.yml ci.yml japanese-osk.yml tab-focus.yml device-audit.yml installer.yml; do
             count=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs" -f head_sha="$GITHUB_SHA" -f event=push -f branch=main --jq '[.workflow_runs[] | select(.conclusion == "success")] | length')
             test "$count" -gt 0
           done
