@@ -41,7 +41,7 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(inv.installed_package("board-json", root), "1.0.1")
 
     def test_read_only_commands_and_timeout(self):
-        with patch.object(inv.subprocess, "run", return_value=subprocess.CompletedProcess([],0,"data")) as run:
+        with patch.object(inv.shutil,"which",return_value=None),patch.object(inv.Path,"is_file",return_value=False),patch.object(inv.subprocess, "run", return_value=subprocess.CompletedProcess([],0,"data")) as run:
             self.assertEqual(inv.command(["mise","current","node"]), "data")
             self.assertEqual(run.call_args.args[0], ["mise","current","node"])
             self.assertEqual(run.call_args.kwargs["stdin"], subprocess.DEVNULL)
@@ -50,6 +50,17 @@ class InventoryTests(unittest.TestCase):
                 self.assertIsNone(inv.command(["apt-cache","policy","labwc"]))
         with patch.object(inv.subprocess, "run", return_value=subprocess.CompletedProcess([],1,"private")):
             self.assertIsNone(inv.command(["mise","current","node"]))
+
+    def test_mise_in_user_systemd_without_path(self):
+        with tempfile.TemporaryDirectory() as td:
+            local=Path(td)/".local/bin/mise"
+            local.parent.mkdir(parents=True);local.write_text("");local.chmod(0o700)
+            with patch.object(inv.Path,"home",return_value=Path(td)),patch.object(inv.shutil,"which",return_value=None),patch.object(inv.subprocess,"run",return_value=subprocess.CompletedProcess([],0,"24.24.0")) as run:
+                self.assertEqual(inv.mise_current("node"),"24.24.0")
+                self.assertEqual(run.call_args.args[0],[str(local),"current","node"])
+        with patch.object(inv.shutil,"which",return_value="/trusted/mise"),patch.object(inv.subprocess,"run",return_value=subprocess.CompletedProcess([],0,"24.24.0")) as run:
+            self.assertEqual(inv.mise_current("node"),"24.24.0")
+            self.assertEqual(run.call_args.args[0][0],"/trusted/mise")
 
     def test_npm_registry_is_allowlisted_and_bounded(self):
         response = MagicMock()

@@ -5,6 +5,7 @@ import json
 import os
 import platform
 import re
+import shutil
 import subprocess
 import urllib.request
 from pathlib import Path
@@ -20,6 +21,12 @@ def version(value):
 
 
 def command(args, timeout=8):
+    # User systemd services often do not have ~/.local/bin on PATH even
+    # when their ExecStart uses the absolute mise launcher.
+    if args[0] == "mise":
+        fallback = Path.home() / ".local/bin/mise"
+        executable = shutil.which("mise") or (str(fallback) if fallback.is_file() and os.access(fallback, os.X_OK) else "mise")
+        args = [executable, *args[1:]]
     try:
         result = subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.DEVNULL, env=ENV, text=True,
