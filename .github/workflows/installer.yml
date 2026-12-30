@@ -1,0 +1,26 @@
+name: Standalone installer tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify version pins
+        run: |
+          python3 - <<'PY'
+          import json,re,pathlib
+          script=pathlib.Path('install.sh').read_text()
+          versions=dict(line.split('=',1) for line in pathlib.Path('common/versions.env').read_text().splitlines() if '=' in line and not line.startswith('#'))
+          for key in ('MISE','NODE','PYTHON'):
+              assert re.search(r'^'+key.lower()+r'_version=(.*)$',script,re.M).group(1)==versions[key+'_VERSION']
+          version=json.load(open('package.json'))['version']
+          assert re.search(r'^setup_version=(.*)$',script,re.M).group(1)==version
+          assert json.load(open('package-lock.json'))['version']==version
+          PY
+      - run: bash tests/installer.sh
