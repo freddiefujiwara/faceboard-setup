@@ -88,8 +88,19 @@ def networks(rescan=False):
     return sorted(records.values(), key=lambda item: (not item["active"], -item["signal"], item["ssid"]))[:40]
 
 
+def wifi_connect_allowed():
+    result = run(["nmcli", "-t", "-f", "PERMISSION,VALUE", "general", "permissions"])
+    permissions = dict(line.rsplit(":", 1) for line in result.stdout.splitlines() if ":" in line)
+    return result.returncode == 0 and all(
+        permissions.get("org.freedesktop.NetworkManager." + action) == "yes"
+        for action in ("network-control", "settings.modify.own", "settings.modify.system")
+    )
+
+
 def connect_wifi(bssid, password):
     """nmcli asks for a secret on a private PTY, not in argv, logs or a file."""
+    if not wifi_connect_allowed():
+        return False  # Never send a Wi-Fi passphrase to an authentication prompt.
     args = ["nmcli", "--wait", "20", "--ask", "device", "wifi", "connect", bssid]
     pid, fd = pty.fork()
     if pid == 0:
@@ -121,7 +132,7 @@ def connect_wifi(bssid, password):
                 continue
             # We do not return or persist any terminal output.
             prompt = (prompt + block)[-2048:]
-            if not sent and re.search(rb"password[^\r\n]*:\s*$", prompt, re.I):
+            if not sent and re.search(rb"(?:^|[\r\n])Password:\s*$", prompt):
                 os.write(fd, password.encode("utf-8") + b"\n")
                 sent = True
                 prompt = b""

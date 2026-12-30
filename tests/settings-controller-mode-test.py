@@ -43,6 +43,39 @@ class ControllerModeTests(unittest.TestCase):
                 self.assertIn("--user-data-dir=fake", args)
                 self.assertIn("--ozone-platform=wayland", args)
 
+    def test_normal_desktop_polls_new_tabs_and_manual_override(self):
+        poll = """
+let oskVisible=null, oskBusy=false, oskTarget=null, oskSession=null, oskNoFocusSince=0;
+const homeId='home',externalId='external',homeSession='home',editableExpression='focus';
+let focused='new', last;
+function updateOsk(visible){last=visible;}
+async function call(command, args, session) {
+ if(command==='Target.getTargets')return {targetInfos:['home','external','new'].map(targetId=>({type:'page',targetId}))};
+ if(command==='Target.attachToTarget')return {sessionId:args.targetId};
+ return {result:{value:session===focused}};
+}
+async function pollOsk(){if(oskBusy)return;oskBusy=true;try{let visible=false;for(const id of [homeId,externalId].filter(Boolean)){let sid=homeSession;if(id!==homeId){if(oskTarget!==id){const s=await call('Target.attachToTarget',{targetId:id,flatten:true});oskSession=s.sessionId;oskTarget=id;}sid=oskSession;}const res=await call('Runtime.evaluate',{expression:editableExpression,returnByValue:true},sid);if(res.result?.value===true){visible=true;break;}}updateOsk(visible);}catch{updateOsk(false);}finally{oskBusy=false;}}
+await pollOsk(); console.log(last);
+focused='nothing'; await pollOsk(); console.log(last);
+"""
+        with tempfile.TemporaryDirectory() as td:
+            import os
+            root=Path(td)
+            path=root/"controller.mjs"
+            path.write_text(module.prepare(FIXTURE + poll))
+            mode=root/"faceboard/kiosk-mode.json"
+            mode.parent.mkdir()
+            env={**os.environ,"XDG_CONFIG_HOME":td,"XDG_RUNTIME_DIR":td}
+            mode.write_text('{"kiosk":false}')
+            actual=subprocess.check_output(["node",str(path)],env=env,text=True).splitlines()
+            self.assertEqual(actual[-2:],["true","false"])
+            (root/"faceboard-osk-manual").touch()
+            actual=subprocess.check_output(["node",str(path)],env=env,text=True).splitlines()
+            self.assertEqual(actual[-2:],["true","true"])
+            mode.write_text('{"kiosk":true}')
+            actual=subprocess.check_output(["node",str(path)],env=env,text=True).splitlines()
+            self.assertEqual(actual[-2:],["false","false"])
+
     def test_exact_source_guard_and_output_only(self):
         with self.assertRaises(ValueError):
             module.prepare("other source")

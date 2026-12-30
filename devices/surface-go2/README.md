@@ -135,3 +135,19 @@ script refuses unexpected source and never overwrites the original.
 Test the staged controller and compare it before selecting it in the
 local service. The server stylesheet replaces the blocked inline cursor
 style.
+
+### Normal desktop mode (touch operation)
+The normal window needs real window decorations and a keyboard for native
+controls. Use the pending `desktop-controls.py` template to stage Labwc
+`rc.xml` and `menu.xml` in a new directory; review and back up both originals
+before installing the staged files. Install the `desktop-osk` helper to an
+absolute executable path and pass that path to the staging script.
+Set the desktop user's GTK button layout to `menu:minimize,maximize,close`
+with `gsettings set org.gnome.desktop.wm.preferences button-layout
+"menu:minimize,maximize,close"`; record the previous value. Reload Labwc
+without terminating the graphical session. The window menu offers Show
+keyboard and Hide keyboard for the address bar, terminal, and native apps.
+Normal Chromium also polls editable fields on its visible page tabs, not
+only the two managed tabs. Kiosk still uses its two managed tabs and
+automatic hide on blur. Verify the touch menu, titlebar buttons, page inputs,
+address bar typing, and returning to kiosk on the real tablet.

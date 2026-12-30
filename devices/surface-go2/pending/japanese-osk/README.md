@@ -49,3 +49,7 @@ headless process.
    service drop-in and Fcitx files, then reload/restart their user services.
 
 The full controller and real clean-install sequence remain pending.
+
+This keyboard is opt-in for touch devices only. Do not enable the
+OSK service, focus polling, or desktop keyboard menu on ThinkPad or
+other keyboard-equipped computers by default.

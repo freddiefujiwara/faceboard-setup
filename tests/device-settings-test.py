@@ -80,9 +80,18 @@ class DeviceSettingsTests(unittest.TestCase):
                             "assert sys.stdin.isatty()\n"
                             "sys.exit(0 if input()=='test-secret' else 1)\n")
             fake.chmod(0o700)
-            with patch.dict(settings.ENV, {"PATH": td + os.pathsep + os.environ.get("PATH", "")}):
+            with patch.dict(settings.ENV, {"PATH": td + os.pathsep + os.environ.get("PATH", "")}), patch.object(settings, "wifi_connect_allowed", return_value=True):
                 self.assertTrue(settings.connect_wifi("aa:bb:cc:dd:ee:ff", "test-secret"))
                 self.assertFalse(settings.connect_wifi("aa:bb:cc:dd:ee:ff", "wrong"))
+
+    def test_connect_permission_gate(self):
+        actions = ("network-control", "settings.modify.own", "settings.modify.system")
+        text = "\n".join("org.freedesktop.NetworkManager." + a + ":yes" for a in actions)
+        with patch.object(settings, "run", return_value=subprocess.CompletedProcess([], 0, text)):
+            self.assertTrue(settings.wifi_connect_allowed())
+        with patch.object(settings, "run", return_value=subprocess.CompletedProcess([], 0, text.replace(":yes", ":auth"))), patch.object(settings.pty, "fork") as fork:
+            self.assertFalse(settings.connect_wifi(NETWORK["bssid"], "test-secret"))
+            fork.assert_not_called()
 
     def test_mode_persistence_rollback_and_restart(self):
         with tempfile.TemporaryDirectory() as td, patch.object(settings, "CONFIG", Path(td) / "mode.json"), patch.object(settings, "capabilities", return_value=CAPS), patch.object(settings, "networks", return_value=[]):

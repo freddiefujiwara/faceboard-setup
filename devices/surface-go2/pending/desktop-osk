@@ -1,0 +1,12 @@
+#!/bin/sh
+# Manual OSK override for normal desktop windows, not kiosk.
+set -eu
+mode="${XDG_CONFIG_HOME:-$HOME/.config}/faceboard/kiosk-mode.json"
+python3 -c 'import json,sys; sys.exit(json.load(open(sys.argv[1])).get("kiosk") is not False)' "$mode" || exit 1
+marker="${XDG_RUNTIME_DIR:?}/faceboard-osk-manual"
+case "${1:-}" in
+  show) (umask 077; : > "$marker"); signal=SIGUSR2 ;;
+  hide) rm -f "$marker"; signal=SIGUSR1 ;;
+  *) exit 2 ;;
+esac
+systemctl --user kill --kill-whom=main --signal="$signal" surface-osk.service
