@@ -1,0 +1,326 @@
+#!/usr/bin/env python3
+"""Local-only Faceboard device adapter. Read one JSON request from stdin."""
+import json
+import os
+import pty
+import re
+import select
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import termios
+import time
+from pathlib import Path
+
+BSSID = re.compile(r"(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}\Z")
+CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+ENV = {**os.environ, "LC_ALL": "C", "LANG": "C"}
+CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "faceboard" / "kiosk-mode.json"
+KEYBOARD_CONFIG = CONFIG.with_name("keyboard-mode.json")
+KEYBOARD_MODES = ("code", "simple", "none")
+
+
+def run(args, timeout=6):
+    return subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, env=ENV, text=True, timeout=timeout,
+                          check=False)
+
+
+def fields(line):
+    """Parse nmcli terse output. Escaped colons and backslashes are data."""
+    result, token, escaped = [], [], False
+    for char in line:
+        if escaped:
+            token.append(char)
+            escaped = False
+        elif char == "\\":
+            escaped = True
+        elif char == ":":
+            result.append("".join(token))
+            token = []
+        else:
+            token.append(char)
+    if escaped:
+        token.append("\\")
+    return result + ["".join(token)]
+
+
+def security_label(value):
+    if value in ("", "--"):
+        return "open"
+    # Enterprise, legacy WEP and OWE need different provisioning.
+    if ("WPA" in value and not re.search(r"802\.1[xX]|EAP|WEP|OWE", value)):
+        return "psk"
+    return "unsupported"
+
+
+def wifi_available():
+    if not shutil.which("nmcli"):
+        return False
+    try:
+        result = run(["nmcli", "-t", "-f", "TYPE", "device", "status"], timeout=3)
+        return result.returncode == 0 and "wifi" in result.stdout.splitlines()
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def networks(rescan=False):
+    result = run(["nmcli", "--terse", "--escape", "yes", "--fields",
+                  "IN-USE,BSSID,SSID,SECURITY,SIGNAL", "device", "wifi", "list",
+                  "--rescan", "yes" if rescan else "no"], timeout=12)
+    if result.returncode:
+        raise RuntimeError("Wi-Fi unavailable")
+    records = {}
+    for line in result.stdout.splitlines():
+        columns = fields(line)
+        if len(columns) != 5:
+            continue
+        active, bssid, ssid, security, strength = columns
+        if not BSSID.fullmatch(bssid) or not ssid or len(ssid.encode()) > 32 or CONTROL.search(ssid):
+            continue
+        try:
+            strength = max(0, min(100, int(strength)))
+        except ValueError:
+            continue
+        records[bssid.lower()] = {"ssid": ssid, "bssid": bssid.lower(),
+                                  "security": security_label(security), "signal": strength,
+                                  "active": active == "*"}
+    return sorted(records.values(), key=lambda item: (not item["active"], -item["signal"], item["ssid"]))[:40]
+
+
+def wifi_connect_allowed():
+    result = run(["nmcli", "-t", "-f", "PERMISSION,VALUE", "general", "permissions"])
+    permissions = dict(line.rsplit(":", 1) for line in result.stdout.splitlines() if ":" in line)
+    return result.returncode == 0 and all(
+        permissions.get("org.freedesktop.NetworkManager." + action) == "yes"
+        for action in ("network-control", "settings.modify.own", "settings.modify.system")
+    )
+
+
+def connect_wifi(bssid, password):
+    """nmcli asks for a secret on a private PTY, not in argv, logs or a file."""
+    if not wifi_connect_allowed():
+        return False  # Never send a Wi-Fi passphrase to an authentication prompt.
+    args = ["nmcli", "--wait", "20", "--ask", "device", "wifi", "connect", bssid]
+    pid, fd = pty.fork()
+    if pid == 0:
+        try:
+            attrs = termios.tcgetattr(0)
+            attrs[3] &= ~termios.ECHO
+            termios.tcsetattr(0, termios.TCSANOW, attrs)
+            os.execvpe(args[0], args, ENV)
+        except OSError:
+            os._exit(127)
+    deadline = time.monotonic() + 25
+    prompt = b""
+    sent = False
+    reaped = False
+    try:
+        while time.monotonic() < deadline:
+            child, status = os.waitpid(pid, os.WNOHANG)
+            if child:
+                reaped = True
+                return os.waitstatus_to_exitcode(status) == 0
+            if not select.select([fd], [], [], 0.2)[0]:
+                continue
+            try:
+                block = os.read(fd, 4096)
+            except OSError:
+                time.sleep(0.05)
+                continue
+            if not block:
+                continue
+            # We do not return or persist any terminal output.
+            prompt = (prompt + block)[-2048:]
+            if not sent and re.search(rb"(?:^|[\r\n])Password:\s*$", prompt):
+                os.write(fd, password.encode("utf-8") + b"\n")
+                sent = True
+                prompt = b""
+        return False
+    finally:
+        os.close(fd)
+        if not reaped:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            os.waitpid(pid, 0)
+
+
+def unit_active(unit):
+    try:
+        return (shutil.which("systemctl") is not None and
+                run(["systemctl", "--user", "is-active", "--quiet", unit], timeout=3).returncode == 0)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def read_mode():
+    if not CONFIG.exists():
+        return True
+    value = json.loads(CONFIG.read_text())
+    if not isinstance(value, dict) or type(value.get("kiosk")) is not bool:
+        raise ValueError("invalid display mode")
+    return value["kiosk"]
+
+
+def write_config(path, value):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as handle:
+        temporary = Path(handle.name)
+        try:
+            json.dump(value, handle)
+            handle.flush()
+            os.fsync(handle.fileno())
+            os.replace(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def write_mode(enabled):
+    write_config(CONFIG, {"kiosk": enabled})
+
+
+def read_keyboard():
+    if not KEYBOARD_CONFIG.exists():
+        return "simple"
+    data=json.loads(KEYBOARD_CONFIG.read_text())
+    if not isinstance(data,dict) or data.get("layout") not in KEYBOARD_MODES:
+        raise ValueError("invalid keyboard mode")
+    return data["layout"]
+
+
+def restart_keyboard():
+    result=run(["systemctl","--user","restart","surface-osk.service"],timeout=10)
+    if result.returncode!=0:
+        return False
+    if unit_active("faceboard-desktop-osk-auto.service"):
+        return run(["systemctl","--user","restart","faceboard-desktop-osk-auto.service"],timeout=10).returncode==0
+    return True
+
+
+def queue_restart(unit):
+    # A short delay lets Faceboard acknowledge the action before its own
+    # service stops. Only the desktop user's fixed, reviewed services.
+    if unit not in ("faceboard.service", "faceboard-kiosk.service"):
+        raise ValueError("unknown unit")
+    return run(["systemd-run", "--user", "--on-active=2s",
+                "--timer-property=AccuracySec=100ms", "--collect",
+                "/usr/bin/systemctl", "--user", "restart", unit]).returncode == 0
+
+
+def capabilities():
+    enabled = shutil.which("systemd-run") is not None
+    caps = {"wifi": wifi_available(),
+            "kiosk": enabled and os.environ.get("FACEBOARD_SETTINGS_KIOSK_READY") == "1"
+            and unit_active("faceboard-kiosk.service"),
+            "restart": enabled and unit_active("faceboard.service")}
+    if os.environ.get("FACEBOARD_SETTINGS_OSK_READY") == "1":
+        caps["keyboard"] = unit_active("surface-osk.service")
+    return caps
+
+
+def status(caps, listing=None):
+    if listing is None:
+        try:
+            listing = networks() if caps["wifi"] else []
+        except (OSError, subprocess.TimeoutExpired, RuntimeError):
+            listing = []
+    active = next((item["ssid"] for item in listing if item["active"]), None)
+    result = {"ok": True, "capabilities": caps, "network": active,
+            "kiosk": read_mode() if caps["kiosk"] else None}
+    if caps.get("keyboard"):
+        result["keyboard"] = read_keyboard()
+    return result
+
+
+def handle(request):
+    if not isinstance(request, dict):
+        raise ValueError("invalid request")
+    action = request.get("action")
+    caps = capabilities()
+    if action == "status":
+        return status(caps)
+    if action == "scan" and caps["wifi"]:
+        listing = networks(rescan=True)
+        return {**status(caps, listing), "networks": listing}
+    if action == "connect" and caps["wifi"]:
+        ssid, bssid, password = (request.get(key) for key in ("ssid", "bssid", "password"))
+        if (not isinstance(ssid, str) or not ssid or len(ssid.encode()) > 32 or CONTROL.search(ssid)
+                or not isinstance(bssid, str) or not BSSID.fullmatch(bssid)
+                or not isinstance(password, str) or len(password) > 128 or CONTROL.search(password)):
+            raise ValueError("invalid Wi-Fi input")
+        candidate = next((item for item in networks() if item["bssid"] == bssid.lower()
+                          and item["ssid"] == ssid and item["security"] in ("open", "psk")), None)
+        if candidate is None:
+            raise ValueError("network not found")
+        if candidate["security"] == "open" and password:
+            raise ValueError("unexpected password")
+        if not candidate["active"] and not connect_wifi(candidate["bssid"], password):
+            raise RuntimeError("connection failed")
+        listing = networks()
+        if not any(item["active"] and item["ssid"] == ssid for item in listing):
+            raise RuntimeError("network is not connected")
+        return {**status(caps, listing), "networks": listing}
+    if action == "kiosk" and caps["kiosk"]:
+        enabled = request.get("enabled")
+        if type(enabled) is not bool:
+            raise ValueError("invalid display mode")
+        previous = read_mode()
+        if enabled != previous:
+            existed = CONFIG.exists()
+            write_mode(enabled)
+            try:
+                if not queue_restart("faceboard-kiosk.service"):
+                    raise RuntimeError("restart not scheduled")
+            except Exception:
+                if existed:
+                    write_mode(previous)
+                else:
+                    CONFIG.unlink(missing_ok=True)
+                raise
+        return status(caps)
+    if action == "keyboard" and caps.get("keyboard"):
+        layout=request.get("layout")
+        if layout not in KEYBOARD_MODES:
+            raise ValueError("invalid keyboard mode")
+        previous=read_keyboard()
+        if previous != layout:
+            existed=KEYBOARD_CONFIG.exists()
+            write_config(KEYBOARD_CONFIG, {"layout":layout})
+            try:
+                if not restart_keyboard():
+                    raise RuntimeError("keyboard restart failed")
+            except Exception:
+                if existed:
+                    write_config(KEYBOARD_CONFIG, {"layout":previous})
+                else:
+                    KEYBOARD_CONFIG.unlink(missing_ok=True)
+                restart_keyboard()
+                raise
+        return status(caps)
+    if action == "restart" and caps["restart"]:
+        if not queue_restart("faceboard.service"):
+            raise RuntimeError("restart not scheduled")
+        return {"ok": True}
+    raise ValueError("unsupported action")
+
+
+def main():
+    try:
+        if os.getuid() == 0:  # This must never become a privileged helper.
+            raise PermissionError("run as desktop user")
+        raw = sys.stdin.buffer.read(4097)
+        if len(raw) > 4096:
+            raise ValueError("request too large")
+        response = handle(json.loads(raw))
+        print(json.dumps(response, ensure_ascii=False))
+    except Exception:
+        # Do not return command output or secrets on any failure.
+        print('{"ok":false}')
+
+
+if __name__ == "__main__":
+    main()

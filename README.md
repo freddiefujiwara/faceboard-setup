@@ -129,3 +129,10 @@ the device's key binding.
 The Surface test confirmed that the new guard prevents a volume press
 from ending an active call. Only the predicate and mocked behavior are
 tested by this repository; the hardware-specific handler is still pending.
+
+## Local settings (pending)
+
+See [device settings](common/pending/settings/README.md).
+The command handles Wi-Fi, kiosk mode and Faceboard restart. It is an
+opt-in template. No settings command or kiosk integration is installed
+by the default setup. A real-device test is still required.

@@ -23,11 +23,12 @@ headless process.
    its physical keys still need confirmation. Before building the
    compact layout, run `git apply --check /path/to/deskintl.patch`
    and then `git apply /path/to/deskintl.patch` at the pinned revision.
-4. Install the reviewed binary as `~/.local/bin/wvkbd-deskintl-v0.20`.
+4. Install the reviewed binary as `~/.local/bin/wvkbd-programming-v0.20`.
+   Install `launch-osk.py` as `~/.local/bin/faceboard-launch-osk.py`.
    Back up any existing binary and service drop-in. The pending
    `90-faceboard-deskintl.conf` is an example for the existing
    `surface-osk.service`: it starts hidden, without --auto, and uses
-   320/420 landscape/portrait heights, no feedback.
+   350/450 landscape/portrait heights, visual feedback enabled.
 5. The controller uses SIGUSR2 to show and SIGUSR1 to hide:
    `systemctl --user kill --kill-whom=main --signal=SIGUSR2 surface-osk.service`.
    Use SIGUSR1 in the same command to hide. The controller must choose
@@ -49,3 +50,18 @@ headless process.
    service drop-in and Fcitx files, then reload/restart their user services.
 
 The full controller and real clean-install sequence remain pending.
+
+This keyboard is opt-in for touch devices only. Do not enable the
+OSK service, focus polling, or desktop keyboard menu on ThinkPad or
+other keyboard-equipped computers by default.
+
+Apply `programming.patch` after `deskintl.patch` at the pinned source.
+The simple QWERTY layout stays the default for generic touch installations; the personal tablet can select Code as default in Faceboard settings; **Code** opens a full
+coding layout with direct brackets, braces, pipes and quotes plus Ctrl,
+Alt, Super, Tab, Esc, arrows and Japanese toggle. **Fn** shows function
+and navigation keys; **ABC** returns to the ordinary layout. The service
+omits `--no-feedback` so the upstream magnified key preview and press
+highlight are enabled. Never print or log typed keys.
+
+Run `bash tests/osk-build.sh` to compile both patches from the pinned
+source and verify the installed layer names. The GitHub OSK CI runs it.

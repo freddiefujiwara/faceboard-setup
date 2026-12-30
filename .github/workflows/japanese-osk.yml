@@ -11,8 +11,7 @@ jobs:
         with:
           node-version: 24
       - run: bash tests/japanese-osk.sh
-      - name: Verify pinned layout patch
-        run: |
-          git clone --depth 1 --branch v0.20 https://github.com/jjsullivan5196/wvkbd.git "$RUNNER_TEMP/wvkbd"
-          test "$(git -C "$RUNNER_TEMP/wvkbd" rev-parse HEAD)" = 6b41504a0cb58fd1163fa44692398fbd61f8905f
-          git -C "$RUNNER_TEMP/wvkbd" apply --check "$GITHUB_WORKSPACE/devices/surface-go2/pending/japanese-osk/deskintl.patch"
+      - name: Install keyboard build dependencies
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwayland-dev libxkbcommon-dev libpango1.0-dev
+      - name: Compile and verify the pinned touch keyboard
+        run: bash tests/osk-build.sh
