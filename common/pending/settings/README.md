@@ -59,7 +59,7 @@ can have the same package version as an older npm release.
 
 mise checks the active Node major and Python major/minor series. APT
 shows candidates from the local package cache, not a fresh security
-scan. A missing package or a failed check is shown as unknown.
+scan. Chromium uses the installed Snap or APT package, not an uninstalled transitional package. A missing package or a failed check is shown as unknown.
 The inventory does not execute upgrades, sudo, apt update, or restart
 anything. Future update actions will be separated by user vs admin
 permission and require an explicit review of candidates.

@@ -10,7 +10,7 @@ import urllib.request
 from pathlib import Path
 
 PACKAGES = ("faceboard", "faceboard-ui", "faceboard-muse", "faceboard-setup", "board-json", "board-json-ui")
-APT_PACKAGES = ("labwc", "waybar", "chromium-browser")
+APT_PACKAGES = ("labwc", "waybar")
 ENV = {**os.environ, "LC_ALL": "C", "LANG": "C"}
 VERSION = re.compile(r"^[0-9][0-9A-Za-z.+:~_-]{0,79}$")
 
@@ -70,6 +70,20 @@ def npm_latest(name):
         return None
 
 
+def mise_release():
+    try:
+        request = urllib.request.Request("https://api.github.com/repos/jdx/mise/releases/latest",
+                                         headers={"Accept": "application/vnd.github+json", "User-Agent": "Faceboard"})
+        with urllib.request.urlopen(request, timeout=6) as response:
+            data = response.read(262145)
+        if len(data) > 262144:
+            return None
+        tag = json.loads(data).get("tag_name")
+        return version(tag.removeprefix("v")) if isinstance(tag, str) else None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
 def mise_current(tool):
     raw = command(["mise", "current", tool], timeout=3)
     return version(raw.strip()) if raw else None
@@ -99,6 +113,31 @@ def apt_policy(name):
     return values.get("Installed"), values.get("Candidate")
 
 
+def snap_version(output, name):
+    if not output:
+        return None
+    for line in output.splitlines():
+        columns = line.split()
+        if len(columns) >= 2 and columns[0] == name:
+            return version(columns[1])
+    return None
+
+
+def chromium_row():
+    current = snap_version(command(["snap", "list", "chromium"], timeout=3), "chromium")
+    if current:
+        listing = command(["snap", "refresh", "--list"], timeout=6)
+        candidate = snap_version(listing, "chromium")
+        if candidate is None and listing and (listing.startswith("Name ") or "All snaps up to date" in listing):
+            candidate = current
+        return row("Chromium (Snap)", current, candidate, "Snap")
+    for name in ("chromium", "chromium-browser"):
+        installed, candidate = apt_policy(name)
+        if installed is not None:
+            return row("Chromium (APT)", installed, candidate, "APT cache")
+    return row("Chromium", None, None, "APT/Snap")
+
+
 def apt_count():
     raw = command(["apt", "list", "--upgradable"], timeout=3)
     if raw is None:
@@ -117,7 +156,8 @@ def collect():
     tools = [(name, mise_current(name)) for name in ("node", "python")]
     # All network lookups only happen when the user presses Check. They are
     # bounded and independent: a failed lookup stays unknown, not up to date.
-    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=9) as pool:
+        mise_release_job = pool.submit(mise_release)
         npm_jobs = [(name, current, pool.submit(npm_latest, name) if current else None)
                     for name, current in packages]
         mise_jobs = [(name, current, pool.submit(mise_latest, name, current))
@@ -126,10 +166,12 @@ def collect():
                 for name, current, job in npm_jobs]
         user.extend(row("Node.js" if name == "node" else "Python", current, job.result(), "mise")
                     for name, current, job in mise_jobs)
+        latest_mise = mise_release_job.result()
     raw = command(["mise", "--version"], timeout=3)
     mise_version = version(raw.split()[0]) if raw and raw.split() else None
-    user.append(row("mise", mise_version, None, "mise"))
+    user.append(row("mise", mise_version, latest_mise, "mise"))
     admin = [row(name, *apt_policy(name), "APT cache") for name in APT_PACKAGES]
+    admin.append(chromium_row())
     try:
         os_version = version(platform.freedesktop_os_release().get("VERSION_ID"))
     except OSError:

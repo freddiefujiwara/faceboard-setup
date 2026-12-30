@@ -84,8 +84,23 @@ class InventoryTests(unittest.TestCase):
             self.assertIsNone(inv.apt_count())
             self.assertIsNone(inv.mise_current("node"))
 
+    def test_mise_release_and_chromium_snap_vs_apt(self):
+        response=MagicMock()
+        response.__enter__.return_value.read.return_value=b'{"tag_name":"v2026.12.30"}'
+        with patch.object(inv.urllib.request,"urlopen",return_value=response) as fetch:
+            self.assertEqual(inv.mise_release(),"2026.12.30")
+            self.assertEqual(fetch.call_args.args[0].full_url,"https://api.github.com/repos/jdx/mise/releases/latest")
+        with patch.object(inv,"command",side_effect=["Name Version Rev\nchromium 158.0 1\n","Name Version Rev\nchromium 158.1 2\n"]):
+            self.assertEqual(inv.chromium_row()["candidate"],"158.1")
+        with patch.object(inv,"command",side_effect=["Name Version Rev\nchromium 158.0 1\n","All snaps up to date."]):
+            self.assertEqual(inv.chromium_row()["candidate"],"158.0")
+        with patch.object(inv,"command",return_value=None),patch.object(inv,"apt_policy",side_effect=[(None,"1.0"),(None,"2.0")]):
+            self.assertIsNone(inv.chromium_row()["candidate"],"not an installed APT browser")
+        with patch.object(inv,"command",return_value=None),patch.object(inv,"apt_policy",return_value=("1.0","1.1")):
+            self.assertEqual(inv.chromium_row()["current"],"1.0")
+
     def test_inventory_separation_and_partial_results(self):
-        with patch.dict(os.environ,{"FACEBOARD_APP_ROOT":"/fake"}), patch.object(inv,"installed_package",side_effect=lambda name,root:"1.0.0" if name=="faceboard" else None), patch.object(inv,"npm_latest",return_value="1.1.0") as npm, patch.object(inv,"mise_current",side_effect=["24.24.0",None]), patch.object(inv,"mise_latest",side_effect=lambda name,current:"24.25.0" if current else None),patch.object(inv,"apt_policy",return_value=("1.0","1.1")), patch.object(inv,"apt_count",return_value=2),patch.object(inv,"command",return_value=None),patch.object(inv.platform,"freedesktop_os_release",return_value={"VERSION_ID":"26.04"}):
+        with patch.dict(os.environ,{"FACEBOARD_APP_ROOT":"/fake"}), patch.object(inv,"installed_package",side_effect=lambda name,root:"1.0.0" if name=="faceboard" else None), patch.object(inv,"npm_latest",return_value="1.1.0") as npm, patch.object(inv,"mise_current",side_effect=["24.24.0",None]), patch.object(inv,"mise_latest",side_effect=lambda name,current:"24.25.0" if current else None),patch.object(inv,"apt_policy",return_value=("1.0","1.1")),patch.object(inv,"mise_release",return_value="2026.12.30"), patch.object(inv,"apt_count",return_value=2),patch.object(inv,"command",return_value=None),patch.object(inv.platform,"freedesktop_os_release",return_value={"VERSION_ID":"26.04"}):
             data=inv.collect()["updates"]
             self.assertEqual(data["user"][0],{"name":"faceboard","current":"1.0.0","candidate":"1.1.0","source":"npm"})
             self.assertEqual(data["aptCount"],2)
