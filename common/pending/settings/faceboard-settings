@@ -214,6 +214,7 @@ def queue_restart(unit):
 def capabilities():
     enabled = shutil.which("systemd-run") is not None
     caps = {"wifi": wifi_available(),
+            "updates": Path(__file__).with_name("update_inventory.py").is_file(),
             "kiosk": enabled and os.environ.get("FACEBOARD_SETTINGS_KIOSK_READY") == "1"
             and unit_active("faceboard-kiosk.service"),
             "restart": enabled and unit_active("faceboard.service")}
@@ -240,6 +241,10 @@ def handle(request):
     if not isinstance(request, dict):
         raise ValueError("invalid request")
     action = request.get("action")
+    if action == "updates":
+        # Load the sibling as a fixed local module; never accept a command or path from the request.
+        import update_inventory
+        return update_inventory.collect()
     caps = capabilities()
     if action == "status":
         return status(caps)
