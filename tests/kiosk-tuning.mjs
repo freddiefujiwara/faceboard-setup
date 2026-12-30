@@ -32,5 +32,7 @@ test('mode file keeps default kiosk and cleanly toggles full-screen flags',async
   assert.throws(()=>kioskMode('{"kiosk":"yes"}'));
   assert.throws(()=>applyKioskMode([],null));
   assert.deepEqual(applyKioskMode(['--kiosk','--start-fullscreen','--profile-directory=Default',HOME_URL],false),['--profile-directory=Default',HOME_URL]);
-  assert.deepEqual(applyKioskMode(['--kiosk',HOME_URL],true),[HOME_URL,'--kiosk']);
+  assert.deepEqual(applyKioskMode(['--kiosk',HOME_URL],true),['--kiosk',HOME_URL]);
+  assert.equal(homeCss({url:HOME_URL},false),'');
+  assert.equal(homeCss({url:HOME_URL},true),HOME_CSS);
 });

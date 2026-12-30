@@ -22,6 +22,9 @@ Do not expose the Faceboard server to the network.
 Use a Faceboard version that supports `--settings-command`.
 Install the file to a stable local path and make it executable.
 Set that absolute path as the Faceboard service's settings command.
+Pass the matching absolute mode file with `--display-mode-file` so
+Faceboard hides the cursor in kiosk mode and shows it in normal mode.
+The same file must be read by the Chromium launcher.
 The service must still only bind to 127.0.0.1.
 Do not change existing services until the helper and launcher are reviewed.
 

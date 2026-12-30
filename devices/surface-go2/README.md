@@ -120,8 +120,18 @@ of the default setup.sh installation.
 The pending common settings adapter is documented in
 [common settings](../../common/pending/settings/README.md).
 The actual Chromium controller must call `kioskMode` and
-`applyKioskMode` with the user's config when launching Chrome.
+`applyKioskMode` with the user's config when launching Chrome. Use `homeCss(document,
+mode)` to hide the cursor only when kiosk mode is on. Pass the same
+mode file to Faceboard with `--display-mode-file` so the entire page
+(including the settings panel) uses the correct cursor policy.
 This preserves the existing profile and tab controller.
 Only after this is verified, set `FACEBOARD_SETTINGS_KIOSK_READY=1`
 in the Faceboard user service. The settings screen can then switch mode.
 The basic setup still does not install or restart services.
+
+Use the reviewed `pending/settings-controller-mode.py` to prepare a
+separate controller file from the known live Surface controller. The
+script refuses unexpected source and never overwrites the original.
+Test the staged controller and compare it before selecting it in the
+local service. The server stylesheet replaces the blocked inline cursor
+style.

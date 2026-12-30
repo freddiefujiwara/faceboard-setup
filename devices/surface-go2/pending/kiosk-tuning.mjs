@@ -8,8 +8,8 @@ export function browserArgs() {
 export function homeReady(document) {
   return document?.url === HOME_URL && ['interactive', 'complete'].includes(document.readyState);
 }
-export function homeCss(document) {
-  return document?.url === HOME_URL ? HOME_CSS : '';
+export function homeCss(document,enabled=true) {
+  return enabled&&document?.url === HOME_URL ? HOME_CSS : '';
 }
 // Times use monotonic milliseconds from one controller boot.
 export function readinessLog(label, start, end) {
@@ -29,5 +29,5 @@ export function kioskMode(text) {
 export function applyKioskMode(args,enabled) {
   if(typeof enabled!=='boolean')throw Error('Invalid kiosk mode');
   const filtered=args.filter(argument=>argument!=='--kiosk'&&argument!=='--start-fullscreen');
-  return enabled?[...filtered,'--kiosk']:filtered;
+  return enabled?['--kiosk',...filtered]:filtered;
 }
