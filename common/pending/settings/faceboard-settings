@@ -19,6 +19,7 @@ CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 ENV = {**os.environ, "LC_ALL": "C", "LANG": "C"}
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "faceboard" / "kiosk-mode.json"
 KEYBOARD_CONFIG = CONFIG.with_name("keyboard-mode.json")
+BACKLIGHT = Path('/sys/class/backlight')
 KEYBOARD_MODES = ("code", "simple", "none")
 
 
@@ -211,6 +212,96 @@ def queue_restart(unit):
                 "/usr/bin/systemctl", "--user", "restart", unit]).returncode == 0
 
 
+def volume_state():
+    result = run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], timeout=3)
+    match = re.fullmatch(r"Volume: ([0-9]+(?:\.[0-9]+)?)( \[MUTED\])?", result.stdout.strip())
+    if result.returncode or not match:
+        raise RuntimeError("audio unavailable")
+    percent = min(200, round(float(match[1]) * 100))
+    return (0 if match[2] else percent), bool(match[2])
+
+
+def set_volume(percent):
+    _, muted = volume_state()
+    result = run(["wpctl", "set-volume", "--limit", "2.0", "@DEFAULT_AUDIO_SINK@", f"{percent}%"], timeout=3)
+    if result.returncode:
+        raise RuntimeError("audio change failed")
+    if percent and muted and run(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "0"], timeout=3).returncode:
+        raise RuntimeError("audio unmute failed")
+    return volume_state()[0]
+
+
+def backlight_device():
+    # Only use an unambiguous internal backlight, never LEDs or arbitrary paths.
+    devices = sorted(BACKLIGHT.iterdir())
+    raw = [device for device in devices if (device / "type").read_text().strip() == "raw"]
+    candidates = raw or devices
+    if len(candidates) != 1:
+        raise RuntimeError("backlight unavailable")
+    device = candidates[0]
+    maximum = int((device / "max_brightness").read_text())
+    current = int((device / "brightness").read_text())
+    if not 0 < maximum <= 2**32-1 or not 0 <= current <= maximum:
+        raise ValueError("invalid backlight")
+    return device, maximum, current
+
+
+def local_display_session():
+    # The service runs under systemd --user, not necessarily inside the GUI session.
+    result = run(["loginctl", "show-user", str(os.getuid()), "-p", "Display", "--value"], timeout=3)
+    session = result.stdout.strip()
+    if result.returncode or not re.fullmatch(r"[A-Za-z0-9]+", session):
+        raise RuntimeError("no display session")
+    result = run(["loginctl", "show-session", session, "-p", "Active", "-p", "Remote", "-p", "Type", "-p", "Seat", "-p", "User"], timeout=3)
+    props = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
+    if (result.returncode or props.get("Active") != "yes" or props.get("Remote") != "no"
+            or props.get("Type") not in ("wayland", "x11") or not props.get("Seat")
+            or props.get("User") != str(os.getuid())):
+        raise RuntimeError("no active local display")
+    result = run(["busctl", "--system", "call", "org.freedesktop.login1", "/org/freedesktop/login1",
+                  "org.freedesktop.login1.Manager", "GetSession", "s", session], timeout=3)
+    path = re.fullmatch(r'o "(/org/freedesktop/login1/session/[A-Za-z0-9_]+)"', result.stdout.strip())
+    if result.returncode or not path:
+        raise RuntimeError("display session unavailable")
+    return path[1]
+
+
+def brightness_state():
+    device, maximum, current = backlight_device()
+    # Prefer existing file permissions; otherwise logind enforces active-session and seat permissions.
+    session = None if os.access(device / "brightness", os.W_OK) else local_display_session()
+    return device, maximum, current, session
+
+
+def set_brightness(percent):
+    device, maximum, _, session = brightness_state()
+    value = max(1, (maximum * percent + 50) // 100)
+    if session is None:
+        (device / "brightness").write_text(str(value) + "\n")
+    else:
+        result = run(["busctl", "--system", "--allow-interactive-authorization=no", "call",
+                      "org.freedesktop.login1", session, "org.freedesktop.login1.Session", "SetBrightness",
+                      "ssu", "backlight", device.name, str(value)], timeout=3)
+        if result.returncode:
+            raise RuntimeError("brightness change failed")
+    _, maximum, current = backlight_device()
+    return round(current * 100 / maximum)
+
+
+def read_levels():
+    values = {}
+    try:
+        values["volume"] = volume_state()[0]
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+        pass
+    try:
+        _, maximum, current, _ = brightness_state()
+        values["brightness"] = round(current * 100 / maximum)
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+        pass
+    return values
+
+
 def capabilities():
     enabled = shutil.which("systemd-run") is not None
     caps = {"wifi": wifi_available(),
@@ -231,7 +322,10 @@ def status(caps, listing=None):
             listing = []
     active = next((item["ssid"] for item in listing if item["active"]), None)
     import update_apply
+    levels = read_levels()
+    caps = {**caps, **{key: True for key in levels}}
     result = {"ok": True, "capabilities": caps, "network": active,
+            **levels,
             "kiosk": read_mode() if caps["kiosk"] else None}
     if update_apply.supported():
         result["updateStatus"] = update_apply.status()
@@ -244,6 +338,13 @@ def handle(request):
     if not isinstance(request, dict):
         raise ValueError("invalid request")
     action = request.get("action")
+    if action in ("volume", "brightness"):
+        percent = request.get("percent")
+        minimum, maximum = (0, 200) if action == "volume" else (5, 100)
+        if type(percent) is not int or not minimum <= percent <= maximum:
+            raise ValueError("invalid level")
+        actual = set_volume(percent) if action == "volume" else set_brightness(percent)
+        return {"ok": True, action: actual}
     if action == "applyUpdates":
         import update_apply
         return update_apply.queue(request.get("versions"))

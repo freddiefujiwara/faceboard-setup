@@ -68,3 +68,13 @@ signature-verifying self-update without updating plugins.
 The local user service stages and verifies updates, restarts Faceboard,
 checks its health, and restores the previous configuration on failure.
 APT, Snap, OS and Muse SDK remain check-only. No sudo or SDK pairing changes.
+
+## Sound and brightness
+
+The adapter reads and changes only the default PipeWire audio sink (0–200%)
+and the unambiguous internal display backlight (5–100%). It uses the desktop
+user's existing permissions or the active local logind session; no sudo,
+new groups, extra packages, permission changes, or hardware writes at setup.
+Missing capabilities are hidden. The actual level is read back after each
+change. On a device without an accessible internal backlight, brightness
+is not offered.

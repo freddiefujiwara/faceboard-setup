@@ -11,7 +11,7 @@ test('list, docs, help and path are read-only; unsafe inputs rejected',()=>{
  const home=mkdtempSync(join(tmpdir(),'faceboard-cli-test-'));
  try {
   assert.match(run(home,'--help').stdout,/Default: dry-run/);
-  assert.match(run(home,'bootstrap').stdout,/Faceboard 1.0.10/);
+  assert.match(run(home,'bootstrap').stdout,/Faceboard 1.0.11/);
   assert.match(run(home,'desktop').stdout,/Labwc, Waybar/);
   assert.equal(run(home,'desktop','--apply','extra').status,2);
   assert.equal(run(home,'bootstrap','--apply','extra').status,2);
