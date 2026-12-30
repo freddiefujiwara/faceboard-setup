@@ -22,7 +22,7 @@ Start once from a fresh Ubuntu user account with an internet connection.
 Download the release installer and run it:
 
 ```sh
-curl -fsSL -o faceboard-install.sh https://raw.githubusercontent.com/freddiefujiwara/faceboard-setup/v0.1.3/install.sh
+curl -fsSL -o faceboard-install.sh https://raw.githubusercontent.com/freddiefujiwara/faceboard-setup/v0.1.4/install.sh
 bash faceboard-install.sh --apply
 ```
 
@@ -58,6 +58,7 @@ For a console-only base, pass `--apply --core-only`. Add the desktop later
 with the installed command `~/.local/share/faceboard-app/app/node_modules/.bin/faceboard-setup desktop --apply` (run using mise Node).
 The default desktop is kiosk. Normal mode opens a separate browser and
 shows Waybar; the user's regular Chromium profile is never replaced.
+New Labwc profiles use 44 px titlebar buttons with 6 px spacing for touch.
 A device-profile apply keeps the bootstrap service.
 
 ## Usage

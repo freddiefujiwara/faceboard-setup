@@ -76,6 +76,13 @@ cmp "$tmp/before" "$HOME/.config/systemd/user/faceboard.service"
 grep -q 'snap install chromium' "$tmp/admin.log"
 grep -q 'FACEBOARD_SETTINGS_KIOSK_READY=1' "$HOME/.config/systemd/user/faceboard.service.d/40-desktop.conf"
 test -x "$HOME/.config/labwc/autostart"
+cat > "$tmp/expected-theme" <<'THEME'
+window.button.width: 44
+window.button.height: 44
+window.button.spacing: 6
+window.titlebar.padding.width: 4
+THEME
+cmp "$tmp/expected-theme" "$HOME/.config/labwc/themerc-override"
 test -f "$HOME/.config/faceboard/waybar/config.json"
 [[ "$(cat "$HOME/.config/faceboard/kiosk-mode.json")" == '{"kiosk":true}' ]]
 if node bin/faceboard-setup.mjs desktop --apply; then exit 1; fi

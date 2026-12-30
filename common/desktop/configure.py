@@ -95,6 +95,11 @@ systemctl --user stop --no-block faceboard-session-watch.service faceboard-kiosk
         ".config/labwc/shutdown": (shutdown, 0o700),
         ".config/labwc/menu.xml": (menu, 0o600),
         ".config/labwc/rc.xml": (rc, 0o600),
+        ".config/labwc/themerc-override": (
+            "window.button.width: 44\n"
+            "window.button.height: 44\n"
+            "window.button.spacing: 6\n"
+            "window.titlebar.padding.width: 4\n", 0o600),
         ".config/faceboard/waybar/config.json": ((resources / "config.json").read_text(), 0o600),
         ".config/faceboard/waybar/style.css": ((resources / "style.css").read_text(), 0o600),
     }
