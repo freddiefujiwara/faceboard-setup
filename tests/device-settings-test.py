@@ -21,6 +21,13 @@ NETWORK = {"ssid": "Phone: hotspot", "bssid": "aa:bb:cc:dd:ee:ff", "security": "
 
 
 class DeviceSettingsTests(unittest.TestCase):
+    def setUp(self):
+        # No read of host devices in these tests unless explicitly supplied fixtures.
+        if self._testMethodName not in ("test_volume_read_set_and_bounds", "test_backlight_files_and_readback", "test_logind_fallback_targets_active_local_session_only"):
+            guard = patch.object(settings, "read_levels", return_value={})
+            guard.start()
+            self.addCleanup(guard.stop)
+
     def test_typed_networks_parse_and_sort(self):
         self.assertEqual(settings.fields(r"a\:b:xy\\z"), ["a:b", "xy\\z"])
         output = ("*:AA\\:BB\\:CC\\:DD\\:EE\\:FF:Phone\\: hotspot:WPA2 WPA3:87\n"
@@ -136,6 +143,94 @@ class DeviceSettingsTests(unittest.TestCase):
             with patch.object(settings,"capabilities",return_value=CAPS):
                 with self.assertRaises(ValueError):
                     settings.handle({"action":"keyboard","layout":"code"})
+
+    def test_volume_read_set_and_bounds(self):
+        ok = lambda output="": subprocess.CompletedProcess([], 0, output)
+        with patch.object(settings, "run", side_effect=[ok("Volume: 0.70 [MUTED]"), ok(), ok(), ok("Volume: 0.85")]) as run:
+            self.assertEqual(settings.handle({"action": "volume", "percent": 85}), {"ok": True, "volume": 85})
+            self.assertEqual(run.call_args_list[1].args[0], ["wpctl", "set-volume", "--limit", "2.0", "@DEFAULT_AUDIO_SINK@", "85%"])
+            self.assertEqual(run.call_args_list[2].args[0], ["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "0"])
+        with patch.object(settings, "run", side_effect=[ok("Volume: 0.7"), ok(), ok("Volume: 0.00")]):
+            self.assertEqual(settings.set_volume(0), 0)
+        with patch.object(settings, "run", return_value=ok("unexpected")):
+            with self.assertRaises(RuntimeError):
+                settings.volume_state()
+        with patch.object(settings, "run", side_effect=[ok("Volume: 1.00"), subprocess.CompletedProcess([], 1, "")]):
+            with self.assertRaises(RuntimeError):
+                settings.set_volume(200)
+        with patch.object(settings, "set_volume") as set_volume, patch.object(settings, "set_brightness") as set_brightness:
+            for action, minimum, maximum in [("volume", 0, 200), ("brightness", 5, 100)]:
+                for value in [None, True, "50", 5.5, minimum-1, maximum+1]:
+                    with self.assertRaises(ValueError):
+                        settings.handle({"action": action, "percent": value})
+            set_volume.assert_not_called()
+            set_brightness.assert_not_called()
+
+    def test_real_helper_entrypoint_with_fake_pipewire(self):
+        # Exercise stdin, the real script and subprocess invocation; only the audio device is simulated.
+        with tempfile.TemporaryDirectory() as td:
+            state = Path(td) / "volume"
+            state.write_text("0.70")
+            wpctl = Path(td) / "wpctl"
+            wpctl.write_text("#!/usr/bin/env python3\n"
+                             "import sys,pathlib\n"
+                             f"state=pathlib.Path({str(state)!r})\n"
+                             "args=sys.argv[1:]\n"
+                             "if args==['get-volume','@DEFAULT_AUDIO_SINK@']: print('Volume: '+state.read_text())\n"
+                             "elif args[:4]==['set-volume','--limit','2.0','@DEFAULT_AUDIO_SINK@']: state.write_text(str(int(args[4][:-1])/100))\n"
+                             "else: sys.exit(7)\n")
+            wpctl.chmod(0o700)
+            env = {**os.environ, "PATH": td + os.pathsep + os.environ.get("PATH", "")}
+            def request(data):
+                result = subprocess.run([sys.executable, "-B", str(helper)], input=json.dumps(data),
+                                        capture_output=True, text=True, env=env, check=True)
+                return json.loads(result.stdout)
+            self.assertEqual(request({"action":"volume","percent":88}), {"ok":True,"volume":88})
+            self.assertEqual(state.read_text(), "0.88")
+            self.assertEqual(request({"action":"volume","percent":"88; command"}), {"ok":False})
+            self.assertEqual(state.read_text(), "0.88")
+
+    def test_backlight_files_and_readback(self):
+        with tempfile.TemporaryDirectory() as td, patch.object(settings, "BACKLIGHT", Path(td)):
+            with self.assertRaises(RuntimeError):
+                settings.backlight_device()
+            backlight = Path(td) / "panel"
+            backlight.mkdir()
+            (backlight / "type").write_text("raw")
+            (backlight / "max_brightness").write_text("937")
+            (backlight / "brightness").write_text("468")
+            self.assertEqual(settings.brightness_state(), (backlight, 937, 468, None))
+            self.assertEqual(settings.handle({"action": "brightness", "percent": 5}), {"ok": True, "brightness": 5})
+            self.assertEqual((backlight / "brightness").read_text(), "47\n")
+            self.assertEqual(settings.set_brightness(100), 100)
+            self.assertEqual((backlight / "brightness").read_text(), "937\n")
+            with patch.object(settings, "volume_state", side_effect=FileNotFoundError):
+                self.assertEqual(settings.read_levels(), {"brightness": 100})
+            (backlight / "max_brightness").write_text("0")
+            with self.assertRaises(ValueError):
+                settings.backlight_device()
+
+    def test_logind_fallback_targets_active_local_session_only(self):
+        def done(output=""):
+            return subprocess.CompletedProcess([], 0, output)
+        props = f"Active=yes\nRemote=no\nType=wayland\nSeat=seat0\nUser={os.getuid()}\n"
+        with patch.object(settings, "run", side_effect=[done("2\n"), done(props), done('o "/org/freedesktop/login1/session/_32"\n')]) as run:
+            path = settings.local_display_session()
+            self.assertEqual(path, "/org/freedesktop/login1/session/_32")
+            self.assertEqual(run.call_args.args[0][-3:], ["GetSession", "s", "2"])
+        for invalid in [props.replace("Remote=no", "Remote=yes"),props.replace("Active=yes","Active=no"),props.replace("Type=wayland","Type=tty")]:
+            with patch.object(settings, "run", side_effect=[done("2"), done(invalid)]):
+                with self.assertRaises(RuntimeError):
+                    settings.local_display_session()
+        with tempfile.TemporaryDirectory() as td:
+            panel = Path(td) / "intel_backlight"
+            with patch.object(settings, "brightness_state", return_value=(panel, 100, 50, path)), patch.object(settings, "backlight_device", return_value=(panel, 100, 65)), patch.object(settings, "run", return_value=done()) as run:
+                self.assertEqual(settings.set_brightness(65),65)
+                self.assertEqual(run.call_args.args[0][-5:], ["SetBrightness", "ssu", "backlight", "intel_backlight", "65"])
+                self.assertIn("--allow-interactive-authorization=no", run.call_args.args[0])
+            with patch.object(settings, "brightness_state", return_value=(panel, 100, 50, path)), patch.object(settings, "run", return_value=subprocess.CompletedProcess([],1,"")):
+                with self.assertRaises(RuntimeError):
+                    settings.set_brightness(65)
 
     def test_fail_closed_without_capability(self):
         caps = {key: False for key in CAPS}

@@ -44,7 +44,7 @@ case "$1" in
 esac
 SH
 chmod +x "$HOME/.local/bin/mise" "$tmp/bin/systemctl"
-node bin/faceboard-setup.mjs bootstrap | grep -q 'Faceboard 1.0.10'
+node bin/faceboard-setup.mjs bootstrap | grep -q 'Faceboard 1.0.11'
 [[ ! -e "$HOME/.config" && ! -e "$HOME/.local/share" ]]
 if [[ $(id -u) == 0 ]]; then echo 'Apply must not run as root'; exit 0; fi
 mkdir -p "$HOME/.config/systemd/user"
