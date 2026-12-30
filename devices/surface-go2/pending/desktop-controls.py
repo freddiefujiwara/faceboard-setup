@@ -8,7 +8,7 @@ def child(parent, name):
     node = parent.find(name)
     return node if node is not None else ET.SubElement(parent, name)
 
-def configure(rc, menu, helper):
+def configure(rc, menu, helper, taskbar=False):
     root = ET.fromstring(rc)
     if root.tag != "labwc_config":
         raise ValueError("unexpected Labwc config")
@@ -46,7 +46,11 @@ def configure(rc, menu, helper):
             action=item.find("action")
             if item.get("label") in ("Windows","ウィンドウ一覧") and action is not None and action.get("menu")=="client-list-combined-menu":
                 target.remove(item)
-        if name=="root-menu" and not any(n.get("id")=="client-list-combined-menu" for n in target.findall("menu")):
+        if taskbar:
+            for entry in list(target.findall("menu")):
+                if entry.attrib == {"id": "client-list-combined-menu", "label": "ウィンドウ一覧"} and len(entry) == 0:
+                    target.remove(entry)
+        if not taskbar and name=="root-menu" and not any(n.get("id")=="client-list-combined-menu" for n in target.findall("menu")):
             ET.SubElement(target,"menu",{"id":"client-list-combined-menu","label":"ウィンドウ一覧"})
         for item in list(target.findall("item")):
             action=item.find("action")
@@ -67,10 +71,11 @@ if __name__ == "__main__":
     parser.add_argument("menu",type=Path)
     parser.add_argument("output",type=Path)
     parser.add_argument("helper",type=Path)
+    parser.add_argument("--taskbar",action="store_true",help="remove the old generated window-list entry after Waybar verification")
     args=parser.parse_args()
     if not args.helper.is_absolute() or any(c.isspace() for c in str(args.helper)):
         parser.error("helper must be an absolute path without whitespace")
-    rc,menu=configure(args.rc.read_text(),args.menu.read_text() if args.menu.exists() else None,args.helper)
+    rc,menu=configure(args.rc.read_text(),args.menu.read_text() if args.menu.exists() else None,args.helper,args.taskbar)
     args.output.mkdir(mode=0o700)
     (args.output/"rc.xml").write_text(rc)
     (args.output/"menu.xml").write_text(menu)

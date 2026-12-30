@@ -1,0 +1,14 @@
+{
+  "layer": "top",
+  "position": "top",
+  "height": 44,
+  "exclusive": true,
+  "modules-left": ["wlr/taskbar"],
+  "wlr/taskbar": {
+    "format": "{icon} {name}",
+    "icon-size": 20,
+    "on-click": "activate",
+    "tooltip": false,
+    "all-outputs": false
+  }
+}

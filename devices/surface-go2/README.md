@@ -155,8 +155,8 @@ a second titlebar on Chromium. The new manual profile requests system
 decorations with its own browser preference. The native window menu
 offers Show keyboard and Hide keyboard. Without CDP in manual mode, the opt-in touch-device auto watcher
 uses only Fcitx focus state. Manual Hide is respected until focus leaves
-and returns. The watcher never logs input. The desktop menu contains a window-list entry (verify the actual touch
-restore flow). A separate lightweight taskbar can be evaluated if needed.
+and returns. The watcher never logs input. The native window-list menu can be unreliable on older Labwc. The optional
+Waybar task list below gives normal mode a touch-friendly recovery path.
 
 Verify a single titlebar, maximize/restore/minimize, window-list recovery,
 manual keyboard show/hide, address bar input, and returning to kiosk
@@ -167,3 +167,35 @@ Install `desktop-osk-auto.py` and its user service only on the touch
 profile after verifying the installed Fcitx DebugInfo method exposes
 focus state. Use the optional `foot/foot.ini` with 18-point text. The
 Labwc menu uses 18-point font for touch operation.
+
+
+### Optional normal-mode taskbar
+
+On a dedicated Faceboard Labwc account, install Waybar. The vendor service
+must not start automatically in kiosk. Use the separate mode-aware user
+service instead. Missing or invalid mode configuration keeps the taskbar
+hidden. Review these commands and back up any existing custom files first.
+
+```sh
+sudo apt-get install --no-install-recommends waybar
+systemctl --user mask --now waybar.service
+p=devices/surface-go2/pending
+install -Dm755 "$p/desktop-taskbar.py" "$HOME/.local/bin/faceboard-desktop-taskbar.py"
+install -Dm644 "$p/desktop-taskbar.service" "$HOME/.config/systemd/user/faceboard-desktop-taskbar.service"
+install -Dm644 "$p/waybar/config.json" "$HOME/.config/faceboard/waybar/config.json"
+install -Dm644 "$p/waybar/style.css" "$HOME/.config/faceboard/waybar/style.css"
+systemctl --user daemon-reload
+systemctl --user enable --now faceboard-desktop-taskbar.service
+```
+
+Verify on the live device: enter normal mode, minimize Chromium or
+Foot, tap its taskbar item, and confirm the window returns. Switch back
+to kiosk and check that Waybar disappears. Only after this succeeds, use
+`desktop-controls.py --taskbar` to stage updated menu files without the
+old window-list entry. The test script checks the policy and package
+contents; it does not replace this physical touch test.
+
+For rollback, disable and stop the Faceboard taskbar service, restore
+the backed-up menu, and reload Labwc. Unmask the vendor Waybar service
+only if it was enabled before this setup. This is opt-in and does not
+change the default setup.sh profile.
