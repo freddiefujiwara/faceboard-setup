@@ -45,10 +45,19 @@ Faceboard version, the local settings helper, and a user systemd service.
 It starts Faceboard and checks its local health. Open
 `http://127.0.0.1:2525/` in your browser.
 
-It refuses any existing Faceboard service or app directory.
-It does not use sudo, install OS packages or browsers, change Wi-Fi,
-enable kiosk, or pair an AI. Surface and ThinkPad can share this base.
-The device-specific desktop, Chromium, kiosk and AI setup remains a separate step.
+The npm bootstrap refuses any existing Faceboard service or app directory.
+That base does not use sudo or change the desktop. Surface and ThinkPad
+can share it. The standalone installer also installs Labwc, Waybar, foot and Chromium (Snap).
+It prepares the new Labwc profile and starts Faceboard on the next Labwc
+login. It does not change the existing login manager or autologin policy.
+On a server with no graphical login manager, start Labwc from a local
+console after login. Wi-Fi migration, tablet keyboard, AI pairing and the
+external-tab controller remain separate device-specific steps.
+
+For a console-only base, pass `--apply --core-only`. Add the desktop later
+with the installed command `~/.local/share/faceboard-app/app/node_modules/.bin/faceboard-setup desktop --apply` (run using mise Node).
+The default desktop is kiosk. Normal mode opens a separate browser and
+shows Waybar; the user's regular Chromium profile is never replaced.
 A device-profile apply keeps the bootstrap service.
 
 ## Usage
