@@ -44,7 +44,10 @@ class ControllerModeTests(unittest.TestCase):
                     self.assertIn("--user-data-dir=fake", args)
                 else:
                     self.assertIn("--user-data-dir="+td+"/snap/chromium/common/faceboard-manual", args)
-                    self.assertFalse(json.loads((root/"snap/chromium/common/faceboard-manual/Default/Preferences").read_text())["browser"]["custom_chrome_frame"])
+                    prefs=json.loads((root/"snap/chromium/common/faceboard-manual/Default/Preferences").read_text())
+                    self.assertFalse(prefs["browser"]["custom_chrome_frame"])
+                    self.assertTrue(prefs["browser"]["show_home_button"])
+                    self.assertEqual(prefs["homepage"],"http://127.0.0.1:2525/")
                     self.assertNotIn("--remote-debugging-port", " ".join(args))
                 self.assertIn("--ozone-platform=wayland", args)
 

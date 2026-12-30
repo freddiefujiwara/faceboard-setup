@@ -26,6 +26,12 @@ class SystemFrame(unittest.TestCase):
             with self.assertRaises(ValueError):
                 module.apply(path)
             self.assertEqual(path.read_bytes(),before)
+    def test_home_only_preserves_frame_and_other_settings(self):
+        data=module.manual_home({"browser":{"custom_chrome_frame":True},"other":"untouched"})
+        self.assertEqual(data["homepage"],"http://127.0.0.1:2525/")
+        self.assertTrue(data["browser"]["show_home_button"])
+        self.assertTrue(data["browser"]["custom_chrome_frame"])
+        self.assertEqual(data["other"],"untouched")
     def test_missing_browser_and_invalid(self):
         self.assertEqual(module.system_frame({"other":1}),{"other":1,"browser":{"custom_chrome_frame":False}})
         for value in ([],{"browser":None}):

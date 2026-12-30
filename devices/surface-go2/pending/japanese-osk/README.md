@@ -23,7 +23,8 @@ headless process.
    its physical keys still need confirmation. Before building the
    compact layout, run `git apply --check /path/to/deskintl.patch`
    and then `git apply /path/to/deskintl.patch` at the pinned revision.
-4. Install the reviewed binary as `~/.local/bin/wvkbd-deskintl-v0.20`.
+4. Install the reviewed binary as `~/.local/bin/wvkbd-programming-v0.20`.
+   Install `launch-osk.py` as `~/.local/bin/faceboard-launch-osk.py`.
    Back up any existing binary and service drop-in. The pending
    `90-faceboard-deskintl.conf` is an example for the existing
    `surface-osk.service`: it starts hidden, without --auto, and uses
@@ -55,7 +56,7 @@ OSK service, focus polling, or desktop keyboard menu on ThinkPad or
 other keyboard-equipped computers by default.
 
 Apply `programming.patch` after `deskintl.patch` at the pinned source.
-The main retail QWERTY layout stays the default; **Code** opens a full
+The simple QWERTY layout stays the default for generic touch installations; the personal tablet can select Code as default in Faceboard settings; **Code** opens a full
 coding layout with direct brackets, braces, pipes and quotes plus Ctrl,
 Alt, Super, Tab, Esc, arrows and Japanese toggle. **Fn** shows function
 and navigation keys; **ABC** returns to the ordinary layout. The service

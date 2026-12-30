@@ -140,8 +140,9 @@ style.
 Kiosk uses the managed two-tab Chromium profile. Normal mode launches a
 separate, ordinary Chromium profile without remote debugging or the
 Muse tab controller. The Faceboard home page is its start page. Login
-state stays in the manual profile. Closing the browser leaves the desktop available. The Faceboard root-menu
-shortcut is intentionally omitted.
+state stays in the manual profile. Closing the browser leaves the desktop available. The desktop menu has a Browser entry for opening a normal browser window.
+Its home button points to Faceboard; use the reviewed profile helper with
+--home while Chromium is stopped if applying this to an existing manual profile.
 Returning to kiosk restarts the managed browser only.
 
 Use the pending `desktop-controls.py` template to stage Labwc

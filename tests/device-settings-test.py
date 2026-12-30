@@ -118,6 +118,23 @@ class DeviceSettingsTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 settings.read_mode()
 
+    def test_keyboard_layout_persistence_and_rollback(self):
+        with tempfile.TemporaryDirectory() as td, patch.object(settings,"KEYBOARD_CONFIG",Path(td)/"keyboard.json"), patch.object(settings,"CONFIG",Path(td)/"mode.json"),patch.object(settings,"capabilities",return_value={**CAPS,"keyboard":True}),patch.object(settings,"networks",return_value=[]):
+            self.assertEqual(settings.handle({"action":"status"})["keyboard"],"simple")
+            with patch.object(settings,"restart_keyboard",return_value=True) as restart:
+                self.assertEqual(settings.handle({"action":"keyboard","layout":"code"})["keyboard"],"code")
+                restart.assert_called_once()
+                self.assertEqual(settings.handle({"action":"keyboard","layout":"none"})["keyboard"],"none")
+            with patch.object(settings,"restart_keyboard",side_effect=[False,True]):
+                with self.assertRaises(RuntimeError):
+                    settings.handle({"action":"keyboard","layout":"simple"})
+            self.assertEqual(settings.read_keyboard(),"none")
+            with self.assertRaises(ValueError):
+                settings.handle({"action":"keyboard","layout":"bad"})
+            with patch.object(settings,"capabilities",return_value=CAPS):
+                with self.assertRaises(ValueError):
+                    settings.handle({"action":"keyboard","layout":"code"})
+
     def test_fail_closed_without_capability(self):
         caps = {key: False for key in CAPS}
         with patch.object(settings, "capabilities", return_value=caps):

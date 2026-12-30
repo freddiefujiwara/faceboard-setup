@@ -52,6 +52,8 @@ def configure(rc, menu, helper):
             action=item.find("action")
             if item.get("label")=="Faceboard" and action is not None and action.get("command")=="systemctl --user restart faceboard-kiosk.service":
                 target.remove(item)
+        if name=="root-menu" and not any(i.get("label")=="ブラウザ" for i in target.findall("item")):
+            ET.SubElement(ET.SubElement(target,"item",{"label":"ブラウザ"}),"action",{"name":"Execute","command":f"{helper} browser"})
         for label, command in (("Show keyboard", "show"), ("Hide keyboard", "hide")):
             if not any(i.get("label") == label for i in target.findall("item")):
                 ET.SubElement(ET.SubElement(target,"item",{"label":label}),"action",{"name":"Execute","command":f"{helper} {command}"})

@@ -9,6 +9,7 @@ python3 -B tests/device-settings-test.py
 python3 -B tests/settings-controller-mode-test.py
 python3 -B tests/desktop-controls-test.py
 python3 -B tests/desktop-osk-auto-test.py
+python3 -B tests/osk-launch-test.py
 python3 -B tests/chromium-system-frame-test.py
 python3 -B tests/device-audit-test.py
 python3 -B tests/device-audit.py --help

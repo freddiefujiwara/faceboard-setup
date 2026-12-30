@@ -5,6 +5,7 @@ mode="${XDG_CONFIG_HOME:-$HOME/.config}/faceboard/kiosk-mode.json"
 python3 -c 'import json,sys; sys.exit(json.load(open(sys.argv[1])).get("kiosk") is not False)' "$mode" || exit 1
 marker="${XDG_RUNTIME_DIR:?}/faceboard-osk-manual-mode"
 case "${1:-}" in
+  browser) exec systemctl --user kill --kill-whom=main --signal=SIGUSR2 faceboard-kiosk.service ;;
   show) (umask 077; echo show > "$marker"); signal=SIGUSR2 ;;
   hide) (umask 077; echo hide > "$marker"); signal=SIGUSR1 ;;
   *) exit 2 ;;

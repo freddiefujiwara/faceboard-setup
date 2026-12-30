@@ -43,3 +43,8 @@ not supported in this first version.
 
 The tests use a local fake NetworkManager/systemd boundary. They never
 change the host Wi-Fi, run systemd, or restart a real device.
+
+Touch tablets may opt in to keyboard modes with `FACEBOARD_SETTINGS_OSK_READY=1`
+only after installing the reviewed Surface launcher and keyboard service.
+The setting is persisted locally in keyboard-mode.json. Code, simple and
+none restart only surface-osk; unsupported devices do not show the control.

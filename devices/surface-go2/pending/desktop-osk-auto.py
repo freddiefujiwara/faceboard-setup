@@ -42,12 +42,17 @@ def main():
     mode=Path(os.environ.get("XDG_CONFIG_HOME",Path.home()/".config"))/"faceboard/kiosk-mode.json"
     marker=Path(os.environ["XDG_RUNTIME_DIR"])/"faceboard-osk-manual-mode"
     policy=Policy()
+    keyboard=mode.with_name("keyboard-mode.json")
     while True:
         try:
             manual=json.loads(mode.read_text()).get("kiosk") is False
         except (OSError,ValueError,AttributeError):
             manual=False
-        if not manual:
+        try:
+            disabled=json.loads(keyboard.read_text()).get("layout")=="none"
+        except (OSError,ValueError,AttributeError):
+            disabled=False
+        if not manual or disabled:
             policy=Policy()
             marker.unlink(missing_ok=True)
             time.sleep(.5)
