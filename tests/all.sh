@@ -6,6 +6,7 @@ bash tests/setup.sh
 bash tests/japanese-osk.sh
 bash tests/tab-focus.sh
 python3 -B tests/device-settings-test.py
+python3 -B tests/update-inventory-test.py
 python3 -B tests/settings-controller-mode-test.py
 python3 -B tests/desktop-controls-test.py
 python3 -B tests/desktop-taskbar-test.py
