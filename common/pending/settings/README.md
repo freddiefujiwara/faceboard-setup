@@ -49,7 +49,7 @@ only after installing the reviewed Surface launcher and keyboard service.
 The setting is persisted locally in keyboard-mode.json. Code, simple and
 none restart only surface-osk; unsupported devices do not show the control.
 
-## Update inventory (read-only)
+## Updates
 
 Keep `update_inventory.py` beside `faceboard-settings`. The settings card
 checks local package metadata and the published npm versions only when
@@ -60,6 +60,11 @@ can have the same package version as an older npm release.
 mise checks the active Node major and Python major/minor series. APT
 shows candidates from the local package cache, not a fresh security
 scan. Chromium uses the installed Snap or APT package, not an uninstalled transitional package. A missing package or a failed check is shown as unknown.
-The inventory does not execute upgrades, sudo, apt update, or restart
-anything. Future update actions will be separated by user vs admin
-permission and require an explicit review of candidates.
+Check does not execute upgrades. On the managed user installation, Update
+accepts only the displayed exact versions of known packages. npm and mise
+updates stay within supported release lines. Node uses the reviewed service
+pin; Python requires a simple exact global pin. mise uses its official
+signature-verifying self-update without updating plugins.
+The local user service stages and verifies updates, restarts Faceboard,
+checks its health, and restores the previous configuration on failure.
+APT, Snap, OS and Muse SDK remain check-only. No sudo or SDK pairing changes.
