@@ -12,7 +12,8 @@ def prepare(source):
         raise ValueError("controller already has mode support")
     replacements = {
         "import { chmodSync, mkdirSync, rmSync } from 'node:fs';":
-            "import { chmodSync, mkdirSync, rmSync, readFileSync, existsSync, writeFileSync } from 'node:fs';",
+            "import { chmodSync, mkdirSync, rmSync, readFileSync, writeFileSync } from 'node:fs';\n"
+            "import { createServer } from 'node:net';",
         " const launchT=Date.now();const child=spawn('/snap/bin/chromium',":
             " " + marker + "\n"
             " const modePath=join(process.env.XDG_CONFIG_HOME||join(home,'.config'),'faceboard','kiosk-mode.json');\n"
@@ -20,7 +21,14 @@ def prepare(source):
             " if(!test&&!kiosk){\n"
             " const manualProfile=join(home,'snap/chromium/common','faceboard-manual');\n"
             " const defaultProfile=join(manualProfile,'Default');mkdirSync(defaultProfile,{recursive:true,mode:0o700});\n"
-            " const preferences=join(defaultProfile,'Preferences');if(!existsSync(preferences))writeFileSync(preferences,JSON.stringify({browser:{custom_chrome_frame:false,show_home_button:true},homepage:start,homepage_is_newtabpage:false}),{flag:'wx',mode:0o600});\n"
+            " const preferences=join(defaultProfile,'Preferences');\n"
+            " let prefs={};try{prefs=JSON.parse(readFileSync(preferences,'utf8'));}catch{}\n"
+            " if(!prefs||typeof prefs!=='object'||Array.isArray(prefs))prefs={};\n"
+            " if(!prefs.browser||typeof prefs.browser!=='object'||Array.isArray(prefs.browser))prefs.browser={};\n"
+            " prefs.browser.custom_chrome_frame=false;prefs.browser.show_home_button=true;\n"
+            " if(!('homepage' in prefs))prefs.homepage=start;\n"
+            " if(!('homepage_is_newtabpage' in prefs))prefs.homepage_is_newtabpage=false;\n"
+            " writeFileSync(preferences,JSON.stringify(prefs),{mode:0o600});\n"
             " rmSync(sock,{force:true});\n"
             " const idle=setInterval(()=>{},60000);let shuttingDown=false,manual=null;\n"
             " const args=['--user-data-dir='+manualProfile,'--ozone-platform=wayland','--no-first-run','--no-default-browser-check'];\n"
@@ -28,7 +36,16 @@ def prepare(source):
             " child.once('error',()=>{if(manual===child)manual=null;clearInterval(idle);process.exit(1);});\n"
             " child.once('exit',()=>{if(manual===child)manual=null;if(shuttingDown)process.exit(0);console.log('MANUAL_BROWSER_CLOSED');});}\n"
             " launchManual(start);\n"
-            " const stop=()=>{if(shuttingDown)return;shuttingDown=true;clearInterval(idle);if(manual)manual.kill('SIGTERM');else process.exit(0);};\n"
+            " const server=createServer(socket=>{let data='';socket.setEncoding('utf8');\n"
+            " socket.on('data',chunk=>{data+=chunk;if(data.length>8192)socket.destroy();});\n"
+            " socket.on('end',()=>{const url=data.trim();let ok=false;try{const parsed=new URL(url);ok=parsed.protocol==='http:'||parsed.protocol==='https:';}catch{}\n"
+            " if(!ok){socket.end('ERROR\\n');return;}\n"
+            " if(!manual)launchManual(url);else{const tab=spawn('/snap/bin/chromium',[...args,url],{stdio:'ignore'});tab.on('error',()=>{});}\n"
+            " console.log('MANUAL_TAB_OPENED');socket.end('OK\\n');});\n"
+            " socket.on('error',()=>{});});\n"
+            " server.on('error',error=>{console.error(error);process.exit(1);});\n"
+            " server.listen(sock,()=>{try{chmodSync(sock,0o600);}catch{}});\n"
+            " const stop=()=>{if(shuttingDown)return;shuttingDown=true;clearInterval(idle);server.close();rmSync(sock,{force:true});if(manual)manual.kill('SIGTERM');else process.exit(0);};\n"
             " process.once('SIGTERM',stop);process.once('SIGINT',stop);\n"
             " process.on('SIGUSR2',()=>{if(shuttingDown)return;if(!manual){launchManual('about:blank');return;}const child=spawn('/snap/bin/chromium',[...args,'--new-window','about:blank'],{stdio:'ignore'});child.on('error',()=>{});});\n"
             " await new Promise(()=>{});\n"

@@ -27,3 +27,5 @@ bash tests/volume-notice.sh
 python3 -B tests/volume-wake.py
 bash -n devices/surface-go2/pending/labwc-portal/apply.sh
 bash tests/labwc-portal.sh
+python3 -B tests/settings-controller-mode-test.py
+python3 -B tests/chromium-system-frame-test.py

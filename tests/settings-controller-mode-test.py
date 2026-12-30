@@ -51,6 +51,61 @@ class ControllerModeTests(unittest.TestCase):
                     self.assertNotIn("--remote-debugging-port", " ".join(args))
                 self.assertIn("--ozone-platform=wayland", args)
 
+    def test_manual_socket_opens_tab_and_preferences_are_guaranteed(self):
+        import json, os, socket, time
+        fixture = FIXTURE.replace(
+            "const spawn=(program,args)=>{console.log(JSON.stringify(args));if(!args.includes('--remote-debugging-pipe'))process.exit(0);};",
+            "const spawn=(program,args)=>{writeFileSync(join(home,'spawns.jsonl'),JSON.stringify(args)+'\\n',{flag:'a'});return {once(){},on(){},kill(){}};};",
+        )
+        self.assertNotEqual(fixture, FIXTURE)
+        patched = module.prepare(fixture)
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            script = root / "controller.mjs"
+            script.write_text(patched)
+            mode = root / "faceboard/kiosk-mode.json"
+            mode.parent.mkdir()
+            mode.write_text(json.dumps({"kiosk": False}))
+            prefs_path = root / "snap/chromium/common/faceboard-manual/Default/Preferences"
+            prefs_path.parent.mkdir(parents=True)
+            # custom_chrome_frame has disappeared; other keys must survive.
+            prefs_path.write_text(json.dumps({"browser": {"other": 5}, "homepage": "https://example.invalid/", "other": "keep"}))
+            env = {**os.environ, "HOME": td, "XDG_CONFIG_HOME": td}
+            proc = subprocess.Popen(["node", str(script)], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            try:
+                sock_path = root / "test.sock"
+                for _ in range(100):
+                    if sock_path.exists():
+                        break
+                    if proc.poll() is not None:
+                        raise AssertionError(proc.stdout.read())
+                    time.sleep(0.05)
+                self.assertTrue(sock_path.exists(), "manual mode socket was not created")
+                def request(message):
+                    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+                        conn.settimeout(5)
+                        conn.connect(str(sock_path))
+                        conn.sendall(message.encode())
+                        conn.shutdown(socket.SHUT_WR)
+                        return conn.recv(64).decode()
+                self.assertEqual(request("https://example.com/\n"), "OK\n")
+                self.assertEqual(request("not a url\n"), "ERROR\n")
+                spawns = [json.loads(line) for line in (root / "spawns.jsonl").read_text().splitlines()]
+                self.assertTrue(any("https://example.com/" in args for args in spawns), spawns)
+                prefs = json.loads(prefs_path.read_text())
+                self.assertFalse(prefs["browser"]["custom_chrome_frame"])
+                self.assertTrue(prefs["browser"]["show_home_button"])
+                self.assertEqual(prefs["browser"]["other"], 5)
+                self.assertEqual(prefs["homepage"], "https://example.invalid/")
+                self.assertEqual(prefs["other"], "keep")
+            finally:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(timeout=5)
+
     def test_exact_source_guard_and_output_only(self):
         with self.assertRaises(ValueError):
             module.prepare("other source")
