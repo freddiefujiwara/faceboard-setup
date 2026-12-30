@@ -27,7 +27,7 @@ headless process.
    Back up any existing binary and service drop-in. The pending
    `90-faceboard-deskintl.conf` is an example for the existing
    `surface-osk.service`: it starts hidden, without --auto, and uses
-   320/420 landscape/portrait heights, no feedback.
+   350/450 landscape/portrait heights, visual feedback enabled.
 5. The controller uses SIGUSR2 to show and SIGUSR1 to hide:
    `systemctl --user kill --kill-whom=main --signal=SIGUSR2 surface-osk.service`.
    Use SIGUSR1 in the same command to hide. The controller must choose
@@ -61,3 +61,6 @@ Alt, Super, Tab, Esc, arrows and Japanese toggle. **Fn** shows function
 and navigation keys; **ABC** returns to the ordinary layout. The service
 omits `--no-feedback` so the upstream magnified key preview and press
 highlight are enabled. Never print or log typed keys.
+
+Run `bash tests/osk-build.sh` to compile both patches from the pinned
+source and verify the installed layer names. The GitHub OSK CI runs it.
