@@ -151,3 +151,11 @@ Normal Chromium also polls editable fields on its visible page tabs, not
 only the two managed tabs. Kiosk still uses its two managed tabs and
 automatic hide on blur. Verify the touch menu, titlebar buttons, page inputs,
 address bar typing, and returning to kiosk on the real tablet.
+
+Use only one window frame: Chromium's custom frame plus Labwc's forced
+system frame can draw duplicate window controls. Stop the managed Chromium
+service; back up its Default/Preferences (keep it private), then run
+`chromium-system-frame.py` on that Preferences file. It changes only the
+custom-frame preference. Restart Chromium and verify a single titlebar
+with the window menu and maximize/restore, including after switching
+between kiosk and normal mode.
