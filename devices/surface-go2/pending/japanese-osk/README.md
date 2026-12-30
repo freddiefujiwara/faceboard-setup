@@ -53,3 +53,11 @@ The full controller and real clean-install sequence remain pending.
 This keyboard is opt-in for touch devices only. Do not enable the
 OSK service, focus polling, or desktop keyboard menu on ThinkPad or
 other keyboard-equipped computers by default.
+
+Apply `programming.patch` after `deskintl.patch` at the pinned source.
+The main retail QWERTY layout stays the default; **Code** opens a full
+coding layout with direct brackets, braces, pipes and quotes plus Ctrl,
+Alt, Super, Tab, Esc, arrows and Japanese toggle. **Fn** shows function
+and navigation keys; **ABC** returns to the ordinary layout. The service
+omits `--no-feedback` so the upstream magnified key preview and press
+highlight are enabled. Never print or log typed keys.

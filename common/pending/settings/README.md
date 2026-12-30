@@ -31,9 +31,9 @@ Do not change existing services until the helper and launcher are reviewed.
 The surface pending kiosk tuning module documents how to read the mode.
 The complete live Chromium controller is not included in this repository.
 Test its integration on the actual device before enabling the kiosk capability.
-When the mode is off, open the same home URL with the same Chrome profile
-and controller, but omit `--kiosk` and `--start-fullscreen`. Do not switch
-desktop sessions, change autologin, or stop the display manager.
+When the mode is off, open the same home URL using a separate manual
+Chromium profile without remote debugging and without kiosk flags.
+Do not switch desktop sessions, change autologin, or stop the display manager.
 
 A network change can interrupt remote access. On the physical tablet,
 perform the connection test from the touch screen with a test hotspot.

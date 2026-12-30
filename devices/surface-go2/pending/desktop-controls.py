@@ -16,10 +16,13 @@ def configure(rc, menu, helper):
     child(child(theme, "titlebar"), "layout").text = "menu:iconify,max,close"
     child(theme, "maximizedDecoration").text = "titlebar"
     child(child(root, "core"), "decoration").text = "server"
-    rules = child(root, "windowRules")
-    # Do not let Chromium's client decorations omit the window buttons.
-    if not any(r.get("identifier") == "chromium*" for r in rules.findall("windowRule")):
-        ET.SubElement(rules, "windowRule", {"identifier": "chromium*", "serverDecoration": "yes"})
+    # Follow the client decoration request. Forcing SSD on Chromium
+    # causes duplicate buttons if the client draws its own frame.
+    rules = root.find("windowRules")
+    if rules is not None:
+        for rule in list(rules.findall("windowRule")):
+            if rule.attrib == {"identifier":"chromium*","serverDecoration":"yes"} and len(rule)==0:
+                rules.remove(rule)
     menus = ET.fromstring(menu) if menu else ET.Element("openbox_menu")
     if menus.tag != "openbox_menu":
         raise ValueError("unexpected Labwc menu")
@@ -32,7 +35,15 @@ def configure(rc, menu, helper):
                     ET.SubElement(ET.SubElement(target,"item",{"label":label}),"action",{"name":action})
             else:
                 ET.SubElement(ET.SubElement(target,"item",{"label":"Terminal"}),"action",{"name":"Execute","command":"foot"})
-                ET.SubElement(ET.SubElement(target,"item",{"label":"Windows"}),"action",{"name":"ShowMenu","menu":"client-list-combined-menu"})
+
+        for item in target.findall("item"):
+            action=item.find("action")
+            if item.get("label") in ("Windows","ウィンドウ一覧") and action is not None and action.get("menu")=="client-list-combined-menu":
+                target.remove(item)
+        if name=="root-menu" and not any(n.get("id")=="client-list-combined-menu" for n in target.findall("menu")):
+            ET.SubElement(target,"menu",{"id":"client-list-combined-menu","label":"ウィンドウ一覧"})
+        if name=="root-menu" and not any(i.get("label")=="Faceboard" for i in target.findall("item")):
+            ET.SubElement(ET.SubElement(target,"item",{"label":"Faceboard"}),"action",{"name":"Execute","command":"systemctl --user restart faceboard-kiosk.service"})
         for label, command in (("Show keyboard", "show"), ("Hide keyboard", "hide")):
             if not any(i.get("label") == label for i in target.findall("item")):
                 ET.SubElement(ET.SubElement(target,"item",{"label":label}),"action",{"name":"Execute","command":f"{helper} {command}"})

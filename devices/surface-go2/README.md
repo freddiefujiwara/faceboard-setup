@@ -137,25 +137,26 @@ local service. The server stylesheet replaces the blocked inline cursor
 style.
 
 ### Normal desktop mode (touch operation)
-The normal window needs real window decorations and a keyboard for native
-controls. Use the pending `desktop-controls.py` template to stage Labwc
+Kiosk uses the managed two-tab Chromium profile. Normal mode launches a
+separate, ordinary Chromium profile without remote debugging or the
+Muse tab controller. The Faceboard home page is its start page. Login
+state stays in the manual profile. Closing the browser leaves the
+desktop available; reopen it from the Faceboard option in the root menu.
+Returning to kiosk restarts the managed browser only.
+
+Use the pending `desktop-controls.py` template to stage Labwc
 `rc.xml` and `menu.xml` in a new directory; review and back up both originals
 before installing the staged files. Install the `desktop-osk` helper to an
 absolute executable path and pass that path to the staging script.
 Set the desktop user's GTK button layout to `menu:minimize,maximize,close`
-with `gsettings set org.gnome.desktop.wm.preferences button-layout
-"menu:minimize,maximize,close"`; record the previous value. Reload Labwc
-without terminating the graphical session. The window menu offers Show
-keyboard and Hide keyboard for the address bar, terminal, and native apps.
-Normal Chromium also polls editable fields on its visible page tabs, not
-only the two managed tabs. Kiosk still uses its two managed tabs and
-automatic hide on blur. Verify the touch menu, titlebar buttons, page inputs,
-address bar typing, and returning to kiosk on the real tablet.
+and reload Labwc without terminating the graphical session. Do not force
+a second titlebar on Chromium. The new manual profile requests system
+decorations with its own browser preference. The native window menu
+offers Show keyboard and Hide keyboard. Without CDP in manual mode, Hide
+is not overridden by browser polling. The desktop menu includes the
+window list to restore minimized apps.
 
-Use only one window frame: Chromium's custom frame plus Labwc's forced
-system frame can draw duplicate window controls. Stop the managed Chromium
-service; back up its Default/Preferences (keep it private), then run
-`chromium-system-frame.py` on that Preferences file. It changes only the
-custom-frame preference. Restart Chromium and verify a single titlebar
-with the window menu and maximize/restore, including after switching
-between kiosk and normal mode.
+Verify a single titlebar, maximize/restore/minimize, window-list recovery,
+manual keyboard show/hide, address bar input, and returning to kiosk
+on the real tablet. Do not enable the touchscreen keyboard on ThinkPad
+or other keyboard-equipped computers by default.

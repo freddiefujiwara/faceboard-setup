@@ -17,11 +17,12 @@ class DesktopControls(unittest.TestCase):
         self.assertEqual(config.find("keyboard/keybind/action").get("command"),"volume up")
         self.assertEqual(config.find("theme/titlebar/layout").text,"menu:iconify,max,close")
         self.assertEqual(config.find("theme/maximizedDecoration").text,"titlebar")
-        self.assertEqual(config.find("windowRules/windowRule").get("serverDecoration"),"yes")
+        self.assertIsNone(config.find("windowRules/windowRule"))
         parsed=ET.fromstring(menu)
         self.assertEqual(len(parsed.findall(".//item[@label='Show keyboard']")),2)
         self.assertEqual(len(parsed.findall(".//item[@label='Hide keyboard']")),2)
         self.assertEqual(parsed.find(".//item[@label='Existing']/action").get("command"),"other")
+        self.assertEqual(parsed.find(".//menu[@id='client-list-combined-menu']").get("label"),"ウィンドウ一覧")
         self.assertEqual(module.configure(output,menu,Path("/tmp/desktop-osk")),(output,menu))
     def test_default_menu_and_reject_invalid(self):
         _,menu=module.configure("<labwc_config/>",None,Path("/tmp/desktop-osk"))
