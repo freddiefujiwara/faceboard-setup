@@ -1,0 +1,12 @@
+[Unit]
+Description=Surface touch keyboard focus watcher
+After=surface-osk.service faceboard-ime.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 %h/.local/bin/faceboard-desktop-osk-auto.py
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

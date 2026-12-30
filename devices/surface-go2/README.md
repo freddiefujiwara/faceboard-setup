@@ -140,8 +140,8 @@ style.
 Kiosk uses the managed two-tab Chromium profile. Normal mode launches a
 separate, ordinary Chromium profile without remote debugging or the
 Muse tab controller. The Faceboard home page is its start page. Login
-state stays in the manual profile. Closing the browser leaves the
-desktop available; reopen it from the Faceboard option in the root menu.
+state stays in the manual profile. Closing the browser leaves the desktop available. The Faceboard root-menu
+shortcut is intentionally omitted.
 Returning to kiosk restarts the managed browser only.
 
 Use the pending `desktop-controls.py` template to stage Labwc
@@ -152,11 +152,17 @@ Set the desktop user's GTK button layout to `menu:minimize,maximize,close`
 and reload Labwc without terminating the graphical session. Do not force
 a second titlebar on Chromium. The new manual profile requests system
 decorations with its own browser preference. The native window menu
-offers Show keyboard and Hide keyboard. Without CDP in manual mode, Hide
-is not overridden by browser polling. The desktop menu includes the
-window list to restore minimized apps.
+offers Show keyboard and Hide keyboard. Without CDP in manual mode, the opt-in touch-device auto watcher
+uses only Fcitx focus state. Manual Hide is respected until focus leaves
+and returns. The watcher never logs input. The desktop menu contains a window-list entry (verify the actual touch
+restore flow). A separate lightweight taskbar can be evaluated if needed.
 
 Verify a single titlebar, maximize/restore/minimize, window-list recovery,
 manual keyboard show/hide, address bar input, and returning to kiosk
 on the real tablet. Do not enable the touchscreen keyboard on ThinkPad
 or other keyboard-equipped computers by default.
+
+Install `desktop-osk-auto.py` and its user service only on the touch
+profile after verifying the installed Fcitx DebugInfo method exposes
+focus state. Use the optional `foot/foot.ini` with 18-point text. The
+Labwc menu uses 18-point font for touch operation.

@@ -15,6 +15,12 @@ def configure(rc, menu, helper):
     theme = child(root, "theme")
     child(child(theme, "titlebar"), "layout").text = "menu:iconify,max,close"
     child(theme, "maximizedDecoration").text = "titlebar"
+    for place in ("MenuItem", "MenuHeader"):
+        font=next((n for n in theme.findall("font") if n.get("place")==place),None)
+        if font is None:
+            font=ET.SubElement(theme,"font",{"place":place})
+        child(font,"name").text="sans"
+        child(font,"size").text="18"
     child(child(root, "core"), "decoration").text = "server"
     # Follow the client decoration request. Forcing SSD on Chromium
     # causes duplicate buttons if the client draws its own frame.
@@ -42,8 +48,10 @@ def configure(rc, menu, helper):
                 target.remove(item)
         if name=="root-menu" and not any(n.get("id")=="client-list-combined-menu" for n in target.findall("menu")):
             ET.SubElement(target,"menu",{"id":"client-list-combined-menu","label":"ウィンドウ一覧"})
-        if name=="root-menu" and not any(i.get("label")=="Faceboard" for i in target.findall("item")):
-            ET.SubElement(ET.SubElement(target,"item",{"label":"Faceboard"}),"action",{"name":"Execute","command":"systemctl --user restart faceboard-kiosk.service"})
+        for item in list(target.findall("item")):
+            action=item.find("action")
+            if item.get("label")=="Faceboard" and action is not None and action.get("command")=="systemctl --user restart faceboard-kiosk.service":
+                target.remove(item)
         for label, command in (("Show keyboard", "show"), ("Hide keyboard", "hide")):
             if not any(i.get("label") == label for i in target.findall("item")):
                 ET.SubElement(ET.SubElement(target,"item",{"label":label}),"action",{"name":"Execute","command":f"{helper} {command}"})

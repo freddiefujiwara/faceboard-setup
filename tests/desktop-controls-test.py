@@ -17,6 +17,7 @@ class DesktopControls(unittest.TestCase):
         self.assertEqual(config.find("keyboard/keybind/action").get("command"),"volume up")
         self.assertEqual(config.find("theme/titlebar/layout").text,"menu:iconify,max,close")
         self.assertEqual(config.find("theme/maximizedDecoration").text,"titlebar")
+        self.assertEqual(config.find("theme/font[@place='MenuItem']/size").text,"18")
         self.assertIsNone(config.find("windowRules/windowRule"))
         parsed=ET.fromstring(menu)
         self.assertEqual(len(parsed.findall(".//item[@label='Show keyboard']")),2)
