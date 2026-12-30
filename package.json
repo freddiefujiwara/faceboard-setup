@@ -1,6 +1,6 @@
 {
   "name": "faceboard-setup",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Reviewed Faceboard device setup profiles and pending templates",
   "type": "module",
   "bin": {"faceboard-setup": "bin/faceboard-setup.mjs"},

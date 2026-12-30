@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,6 +12,7 @@ from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 helper = HERE.parent / "common/pending/settings/faceboard-settings"
+sys.path.insert(0, str(helper.parent))
 spec = importlib.util.spec_from_loader("device_settings", importlib.machinery.SourceFileLoader("device_settings", str(helper)))
 settings = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(settings)

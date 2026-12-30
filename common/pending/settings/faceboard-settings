@@ -230,8 +230,11 @@ def status(caps, listing=None):
         except (OSError, subprocess.TimeoutExpired, RuntimeError):
             listing = []
     active = next((item["ssid"] for item in listing if item["active"]), None)
+    import update_apply
     result = {"ok": True, "capabilities": caps, "network": active,
             "kiosk": read_mode() if caps["kiosk"] else None}
+    if update_apply.supported():
+        result["updateStatus"] = update_apply.status()
     if caps.get("keyboard"):
         result["keyboard"] = read_keyboard()
     return result
@@ -241,10 +244,28 @@ def handle(request):
     if not isinstance(request, dict):
         raise ValueError("invalid request")
     action = request.get("action")
+    if action == "applyUpdates":
+        import update_apply
+        return update_apply.queue(request.get("versions"))
+    if action == "updateStatus":
+        import update_apply
+        return {"ok": True, "updateStatus": update_apply.status()}
     if action == "updates":
         # Load the sibling as a fixed local module; never accept a command or path from the request.
         import update_inventory
-        return update_inventory.collect()
+        result = update_inventory.collect()
+        import update_apply
+        if update_apply.supported():
+            try:
+                current, _ = update_apply.node_command()
+                candidate = update_inventory.mise_latest("node", current)
+                for row in result["updates"]["user"]:
+                    if row["name"] == "Node.js":
+                        row.update(current=current, candidate=candidate)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                pass
+            result["updates"]["updateable"] = update_apply.available(result["updates"]["user"])
+        return result
     caps = capabilities()
     if action == "status":
         return status(caps)
