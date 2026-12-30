@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 npm test
+bash tests/bootstrap.sh
 bash tests/setup.sh
 bash tests/japanese-osk.sh
 bash tests/tab-focus.sh

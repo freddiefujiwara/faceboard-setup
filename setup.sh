@@ -14,7 +14,21 @@ if [[ "$mode" == "--apply" && $(id -u) == 0 ]]; then
   exit 2
 fi
 backup=""
-for source in "$root/common/home" "$root/devices/$profile/home"; do
+sources=("$root/common/home" "$root/devices/$profile/home")
+# The common bootstrap owns its own service and npm location. A device
+# profile must not replace it with the older manual-install template.
+managed="$HOME/.local/share/faceboard-app"
+if [[ -e "$managed" || -L "$managed" ]]; then
+  service="$HOME/.config/systemd/user/faceboard.service"
+  if [[ -L "$managed" || ! -d "$managed" || -L "$service" || ! -f "$service" ]] ||
+     ! grep -Fxq 'WorkingDirectory=%h/.local/share/faceboard-app/app' "$service"; then
+    echo 'Review the existing Faceboard installation first.' >&2
+    exit 2
+  fi
+  sources=("$root/devices/$profile/home")
+  echo 'Common bootstrap detected; keeping its Faceboard service.'
+fi
+for source in "${sources[@]}"; do
   while IFS= read -r -d '' file; do
     rel="${file#"$source/"}"
     dest="$HOME/$rel"
