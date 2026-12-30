@@ -43,6 +43,13 @@ class DesktopInstall(unittest.TestCase):
             self.assertEqual([x.get("label") for x in menu.find("menu").findall("item")],
                              ["ホーム", "ブラウザ", "ターミナル", "ログアウト"])
             ET.parse(home / ".config/labwc/rc.xml")
+            theme = home / ".config/labwc/themerc-override"
+            self.assertEqual(theme.read_text(),
+                             "window.button.width: 44\n"
+                             "window.button.height: 44\n"
+                             "window.button.spacing: 6\n"
+                             "window.titlebar.padding.width: 4\n")
+            self.assertEqual(theme.stat().st_mode & 0o777, 0o600)
             self.assertTrue((home / ".config/labwc/autostart").stat().st_mode & 0o100)
             for rel in files:
                 self.assertTrue((home / rel).is_file())
@@ -76,6 +83,23 @@ class DesktopInstall(unittest.TestCase):
             self.assertEqual(mode.read_text(), '{"kiosk":false}')
             self.assertEqual(cfg.rollback(home), [])
             self.assertEqual(mode.read_text(), '{"kiosk":false}')
+
+    def test_existing_and_edited_theme_preserved(self):
+        rel = ".config/labwc/themerc-override"
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            base(home)
+            theme = home / rel
+            theme.parent.mkdir()
+            theme.write_text("window.button.width: 36\n")
+            with self.assertRaises(ValueError):
+                cfg.apply(home)
+            self.assertEqual(theme.read_text(), "window.button.width: 36\n")
+            theme.unlink()
+            cfg.apply(home)
+            theme.write_text("window.button.width: 48\n")
+            self.assertEqual(cfg.rollback(home), [rel])
+            self.assertEqual(theme.read_text(), "window.button.width: 48\n")
 
     def test_edited_files_not_removed(self):
         with tempfile.TemporaryDirectory() as directory:
