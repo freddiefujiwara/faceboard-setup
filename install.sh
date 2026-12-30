@@ -6,11 +6,22 @@ mise_version=2026.12.21
 node_version=24.24.0
 python_version=3.14.11
 mode="${1:---dry-run}"
-local_source="${2:-}"
-[[ "$mode" == --apply || "$mode" == --dry-run ]] && [[ -z "$local_source" || "$local_source" == --local ]] && [[ $# -le 2 ]] || { echo 'Usage: install.sh [--dry-run|--apply] [--local]' >&2; exit 2; }
+local_source=''
+core_only=0
+usage() { echo 'Usage: install.sh [--dry-run|--apply] [--core-only] [--local]' >&2; exit 2; }
+[[ "$mode" == --apply || "$mode" == --dry-run ]] || usage
+if (( $# )); then shift; fi
+for flag in "$@"; do
+  case "$flag" in
+    --local) [[ -z "$local_source" ]] || usage; local_source=--local ;;
+    --core-only) [[ "$core_only" == 0 ]] || usage; core_only=1 ;;
+    *) usage ;;
+  esac
+done
 echo "Faceboard Setup $setup_version"
 echo "mise $mise_version / Node.js $node_version / Python $python_version"
 echo 'Install missing prerequisites, user runtime, and Faceboard service.'
+[[ "$core_only" == 1 ]] || echo 'Desktop: Labwc, Waybar, foot and Chromium (Snap).'
 echo 'Existing Faceboard installations are not changed.'
 [[ "$mode" == --apply ]] || exit 0
 
@@ -97,4 +108,8 @@ if [[ -n "$local_source" ]]; then
   "$mise" exec "node@$node_version" -- node "$source_root/bin/faceboard-setup.mjs" bootstrap --apply
 else
   "$mise" exec "node@$node_version" -- npm exec --yes --ignore-scripts --package "faceboard-setup@$setup_version" -- faceboard-setup bootstrap --apply
+fi
+if [[ "$core_only" == 0 ]]; then
+  "$mise" exec "node@$node_version" -- "$HOME/.local/share/faceboard-app/app/node_modules/.bin/faceboard-setup" desktop --apply ||
+    fail 'Core is installed. Retry with faceboard-setup desktop --apply from the installed package.'
 fi

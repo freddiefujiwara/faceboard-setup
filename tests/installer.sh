@@ -51,7 +51,7 @@ bash install.sh --dry-run | grep -q 'Faceboard Setup 0.1.3'
 if bash install.sh --unknown; then exit 1; fi
 mkdir -p "$HOME/.config/systemd/user"
 printf 'existing user service\n' > "$HOME/.config/systemd/user/faceboard.service"
-if bash install.sh --apply --local; then exit 1; fi
+if bash install.sh --apply --local --core-only; then exit 1; fi
 grep -qx 'existing user service' "$HOME/.config/systemd/user/faceboard.service"
 [[ ! -e "$HOME/.local" ]]
 rm "$HOME/.config/systemd/user/faceboard.service"
@@ -76,18 +76,18 @@ SH
 chmod +x "$tmp/bin/curl"
 if bash install.sh --apply; then exit 1; fi
 [[ ! -e "$HOME/.local/bin/mise" ]]
-if bash install.sh --apply --local; then exit 1; fi
+if bash install.sh --apply --local --core-only; then exit 1; fi
 [[ ! -e "$HOME/.local/bin/mise" ]]
 rm "$tmp/bin/curl"
 
 # No network-free test double for mise: this uses the checksum-verified
 # official binary, installs exact runtimes and launches the actual npm CLI.
-bash install.sh --apply --local
+bash install.sh --apply --local --core-only
 "$HOME/.local/bin/mise" --version | grep -F '2026.12.21'
 "$HOME/.local/bin/mise" exec node@24.24.0 -- node --version | grep -Fx v24.24.0
 "$HOME/.local/bin/mise" exec python@3.14.11 -- python --version | grep -Fx 'Python 3.14.11'
 curl -fsS http://127.0.0.1:2525/health | python3 -c 'import json,sys; assert json.load(sys.stdin)=={"ok":True}'
 curl -fsS -H 'X-Faceboard: 1' -H 'Content-Type: application/json' -d '{"action":"status"}' http://127.0.0.1:2525/settings | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x["ok"] and x["capabilities"]["updates"]'
 # Repeat must refuse the existing service, not reinstall tools.
-if bash install.sh --apply --local; then exit 1; fi
+if bash install.sh --apply --local --core-only; then exit 1; fi
 echo 'Standalone real runtime and Faceboard install passed.'

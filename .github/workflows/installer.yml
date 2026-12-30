@@ -24,3 +24,7 @@ jobs:
           assert json.load(open('package-lock.json'))['version']==version
           PY
       - run: bash tests/installer.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: bash tests/desktop-packages.sh
