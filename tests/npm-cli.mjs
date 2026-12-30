@@ -4,6 +4,7 @@ import {spawnSync} from 'node:child_process';
 import {mkdtempSync, readdirSync, rmSync, readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
 const cli = new URL('../bin/faceboard-setup.mjs',import.meta.url);
 const run = (home,...args) => spawnSync(process.execPath,[cli.pathname,...args],
   {encoding:'utf8',env:{...process.env,HOME:home}});
@@ -11,7 +12,7 @@ test('list, docs, help and path are read-only; unsafe inputs rejected',()=>{
  const home=mkdtempSync(join(tmpdir(),'faceboard-cli-test-'));
  try {
   assert.match(run(home,'--help').stdout,/Default: dry-run/);
-  assert.match(run(home,'bootstrap').stdout,/Faceboard 1.0.11/);
+  assert.match(run(home,'bootstrap').stdout,/Faceboard 1.0.12/);
   assert.match(run(home,'desktop').stdout,/Labwc, Waybar/);
   assert.equal(run(home,'desktop','--apply','extra').status,2);
   assert.equal(run(home,'bootstrap','--apply','extra').status,2);
@@ -22,7 +23,7 @@ test('list, docs, help and path are read-only; unsafe inputs rejected',()=>{
   assert.equal(run(home,'surface-go2','--apply','extra').status,2);
   assert.equal(run(home,'invalid').status,2);
   assert.equal(run(home,'thinkpad','--apply').status,2);
-  assert.match(run(home,'--path').stdout,/faceboard-setup/);
+  assert.equal(run(home,'--path').stdout.trim(),fileURLToPath(new URL('../',import.meta.url)));
   assert.deepEqual(readdirSync(home),[]);
  } finally {rmSync(home,{recursive:true,force:true});}
 });

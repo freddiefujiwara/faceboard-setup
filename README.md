@@ -22,7 +22,7 @@ Start once from a fresh Ubuntu user account with an internet connection.
 Download the release installer and run it:
 
 ```sh
-curl -fsSL -o faceboard-install.sh https://raw.githubusercontent.com/freddiefujiwara/faceboard-setup/v0.1.6/install.sh
+curl -fsSL -o faceboard-install.sh https://raw.githubusercontent.com/freddiefujiwara/faceboard-setup/v0.1.7/install.sh
 bash faceboard-install.sh --apply
 ```
 
