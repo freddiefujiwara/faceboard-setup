@@ -284,4 +284,5 @@ See [the shell trial guide](common/dev-shell/SHELL-TRIAL.md).
 ### Start the one approved local development job
 
 Install the optional local v2 worker alongside v1; see the [v2 guide](common/dev-local-v2/README.md).
+For an existing v2 install, the [v3 worker migration](common/dev-local-v3/README.md) adds a larger, still bounded README trial and fixed failure diagnostics without replacing the v2 helper.
 Only a previously approved job can be started. Voice submits no task arguments.

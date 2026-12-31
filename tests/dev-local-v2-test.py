@@ -257,6 +257,10 @@ class LocalWorkerTest(unittest.TestCase):
         (cfg/"api-key").write_text("FIXTURE_NOT_A_REAL_KEY")
         for f in cfg.iterdir():f.chmod(0o600)
         self.assertEqual(model_transport(cfg,factory=lambda name,key:(name,key)),("gemini-fixture-test","FIXTURE_NOT_A_REAL_KEY"))
+        from model_loop import GeminiTrialTransport, MAX_TRIAL_WIRE, MAX_TRIAL_RESPONSE
+        transport=model_transport(cfg)
+        self.assertIsInstance(transport,GeminiTrialTransport)
+        self.assertEqual((transport.REQUEST_LIMIT,transport.RESPONSE_LIMIT),(MAX_TRIAL_WIRE,MAX_TRIAL_RESPONSE))
         (cfg/"api-key").chmod(0o644)
         with self.assertRaises(ValueError):model_transport(cfg,factory=lambda *_:self.fail("transport"))
         (cfg/"api-key").unlink()

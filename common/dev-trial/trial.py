@@ -14,11 +14,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "dev-model"))
-from model_loop import ModelError, wire
+from model_loop import ModelError, MAX_TRIAL_WIRE, MAX_TRIAL_RESPONSE, wire
 from pr_contract import JOB, REPO, SHA, proposal
 
-MAX_README = 8192
-MAX_GIT_OUTPUT = 32768
+MAX_README = 16 * 1024
+# A full review diff can contain both 16 KiB versions plus line prefixes
+# and headers. The README blob itself is still checked before reading.
+MAX_GIT_OUTPUT = 96 * 1024
 MAX_BUNDLE = 1048576
 MAX_SOURCE = 64 * 1024 * 1024
 MAX_TASK = 512
@@ -185,13 +187,16 @@ def run_trial_model(task, original, *, generate, check, cancel=lambda:False, sec
                 "Make a bounded nonempty change and finish only after independent checks pass."}]},
             "contents":history, "tools":[{"functionDeclarations":TOOLS}],
             "toolConfig":{"functionCallingConfig":{"mode":"ANY"}},
-            "generationConfig":{"maxOutputTokens":4096,"candidateCount":1},
+            "generationConfig":{"maxOutputTokens":8192,"candidateCount":1},
         }
-        wire(payload)
+        # ASCII JSON escaping can expand a UTF-8 README up to 3x. Keep
+        # eight bounded tool turns, but permit their repeated read/replace
+        # history to fit. Every response is separately capped at 64 KiB.
+        wire(payload, MAX_TRIAL_WIRE)
         result = generate(payload, deadline-clock())
         if cancel() or clock() >= deadline:
             raise TrialError("cancelled" if cancel() else "timed_out")
-        wire(result)
+        wire(result, MAX_TRIAL_RESPONSE)
         candidates = result.get("candidates") if type(result) is dict else None
         if type(candidates) is not list or len(candidates) != 1 or type(candidates[0]) is not dict:
             raise TrialError("model_response")

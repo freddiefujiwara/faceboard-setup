@@ -24,7 +24,7 @@ for module in ("dev-jobs", "dev-trial", "dev-model"):
 from worker import Jobs, ALIAS, is_id, safe_directory, serve, read_private, rejected
 from trial import approve, prepare_trial
 from run_trial import private_read
-from model_loop import GeminiTransport
+from model_loop import GeminiTrialTransport
 from pr_contract import validate, canonical
 
 MODE = "local-readme"
@@ -70,7 +70,7 @@ def sync_dir(path):
     finally: os.close(fd)
 
 
-def model_transport(directory, factory=GeminiTransport, *, use_existing=False, existing_path=None):
+def model_transport(directory, factory=GeminiTrialTransport, *, use_existing=False, existing_path=None):
     directory = safe_directory(directory)
     cfg = json.loads(private_read(directory/"model.json",1024))
     if (type(cfg) is not dict or set(cfg)!={"version","model"} or

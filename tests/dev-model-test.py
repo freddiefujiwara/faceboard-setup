@@ -3,10 +3,11 @@ import json
 import sys
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest.mock import Mock
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"common/dev-model"))
-from model_loop import run_fixture, GeminiTransport, ModelError, TASK, BASE, EXPECTED
+from model_loop import run_fixture, GeminiTransport, GeminiTrialTransport, ModelError, TASK, BASE, EXPECTED, MAX_WIRE, MAX_TRIAL_WIRE, MAX_TRIAL_RESPONSE, wire
 from pr_contract import proposal,validate
 
 def tool(name,args={},signature="fixture-opaque"):
@@ -54,6 +55,37 @@ class ModelTest(unittest.TestCase):
             transport({},4)
         with self.assertRaises(ModelError):
             GeminiTransport("https://example.invalid","FIXTUREKEY0000000000")
+    def test_trial_only_transport_request_and_response_caps(self):
+        response=Mock()
+        response.__enter__=Mock(return_value=response);response.__exit__=Mock(return_value=False)
+        response.geturl.return_value="https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+        response.read.return_value=json.dumps(tool("read_readme")).encode()
+        opener=Mock();opener.open.return_value=response
+        fixture=GeminiTransport("gemini-2.5-flash","FIXTUREKEY0000000000",opener=opener)
+        trial=GeminiTrialTransport("gemini-2.5-flash","FIXTUREKEY0000000000",opener=opener)
+        larger={"contents":[{"text":"é"*20000}]}
+        self.assertGreater(len(wire(larger,MAX_TRIAL_WIRE)),MAX_WIRE)
+        with self.assertRaisesRegex(ModelError,"^model_limit$"):fixture(larger,4)
+        opener.open.assert_not_called()
+        self.assertEqual(trial(larger,4),tool("read_readme"))
+        self.assertEqual(opener.open.call_args.args[0].data,wire(larger,MAX_TRIAL_WIRE))
+        response.read.assert_called_once_with(MAX_TRIAL_RESPONSE+1)
+        self.assertEqual(MAX_TRIAL_RESPONSE,MAX_WIRE)
+        opener.reset_mock()
+        with self.assertRaisesRegex(ModelError,"^model_limit$"):
+            trial({"contents":"x"*(MAX_TRIAL_WIRE+1)},4)
+        opener.open.assert_not_called()
+        response.read.return_value=b"x"*(MAX_TRIAL_RESPONSE+1)
+        with self.assertRaisesRegex(ModelError,"^model_limit$"):
+            trial({"contents":[]},4)
+        for status,code in [(401,"model_auth_denied"),(403,"model_auth_denied"),(429,"model_rate_limited"),(400,"model_request_rejected"),(503,"model_service_error"),(404,"model_http_error")]:
+            opener.open.side_effect=urllib.error.HTTPError("https://example.invalid/SECRET_SENTINEL",status,"SECRET_SENTINEL",{},None)
+            with self.assertRaisesRegex(ModelError,"^"+code+"$"):
+                trial({},4)
+        opener.open.side_effect=RuntimeError("SECRET_SENTINEL")
+        with self.assertRaisesRegex(ModelError,"^model_unavailable$"):
+            trial({},4)
+
     def test_pr_contract_requires_exact_reviewed_digest_and_git_state(self):
         data={"repo":"freddiefujiwara/fixture","job_id":"12345678-1234-4123-8123-123456789abc","base_sha":"a"*40,"commit_sha":"b"*40,"changed_paths":["README.md"],"tests_passed":True}
         p=proposal(**data)

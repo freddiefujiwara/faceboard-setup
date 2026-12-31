@@ -102,6 +102,107 @@ class TrialTest(unittest.TestCase):
         self.assertEqual(git(self.src,self.home,"status","--porcelain"),b"")
         with self.assertRaisesRegex(TrialError,"job_exists"):
             prepare_trial(self.state,self.a,generate=model,acquire=self.acquire)
+    def set_large_base(self, text):
+        (self.src/"README.md").write_text(text,encoding="utf-8")
+        git(self.src,self.home,"add","--","README.md")
+        git(self.src,self.home,"commit","-m","Large README fixture")
+        self.base=sha(git(self.src,self.home,"rev-parse","HEAD"))
+        self.a["baseSha"]=self.base
+
+    def assert_large_bundle(self, original, candidate, result):
+        self.assertEqual(result["status"],"awaiting_operator_review")
+        self.assertIsNone(result["prUrl"])
+        proposal=result["proposal"]
+        self.assertEqual(proposal["baseSha"],self.base)
+        self.assertEqual(proposal["changedPaths"],["README.md"])
+        artifact=self.state/(self.a["jobId"]+".bundle")
+        mirror=self.root/"large-mirror";mirror.mkdir(mode=0o700)
+        git(mirror,self.home,"init","--bare","--template=")
+        git(mirror,self.home,"fetch","--",self.src.as_uri(),"refs/heads/main:refs/heads/main",fixture=True)
+        git(mirror,self.home,"bundle","verify",str(artifact))
+        git(mirror,self.home,"fetch","--",str(artifact),"refs/heads/"+proposal["head"]+":refs/heads/"+proposal["head"],fixture=True)
+        self.assertEqual(git(mirror,self.home,"show",proposal["commitSha"]+":README.md"),candidate.encode())
+        self.assertEqual(git(mirror,self.home,"diff","--name-only",self.base,proposal["commitSha"]),b"README.md\n")
+        self.assertEqual(git(self.src,self.home,"show","HEAD:README.md"),original.encode())
+        self.assertEqual(git(self.src,self.home,"status","--porcelain"),b"")
+        self.assertEqual(artifact.stat().st_mode&0o777,0o600)
+
+    def test_actual_10832_byte_readme_fixture_edit(self):
+        # Exact size of the public Gemini README motivating the new limit;
+        # keep test data independent of actual repo content.
+        line="Public fixture documentation and setup instructions.\n"
+        text=(line*300)[:10831]+"\n"
+        self.assertEqual(len(text.encode()),10832)
+        self.set_large_base(text)
+        edit=text+"Reviewed documentation note.\n"
+        result=prepare_trial(self.state,self.a,generate=self.generate([
+            tool("read_readme"),tool("replace_readme",{"text":edit}),tool("run_checks"),tool("finish")]),acquire=self.acquire)
+        self.assert_large_bundle(text,edit,result)
+
+    def test_exact_16k_utf8_boundary_and_eight_steps_with_escaped_history(self):
+        # Two-byte UTF-8 characters expand to six bytes in ensure_ascii
+        # wire JSON. Repeated read/replace across all eight permitted steps
+        # must fit the bounded trial history, not the old 64 KiB default.
+        original="é"*8191+"x\n"
+        self.assertEqual(len(original.encode()),MAX_README)
+        self.set_large_base(original)
+        edits=[original[:-2]+c+"\n" for c in "abc"]
+        seen=[]
+        responses=iter([tool("read_readme"),tool("replace_readme",{"text":edits[0]}),
+            tool("read_readme"),tool("replace_readme",{"text":edits[1]}),
+            tool("read_readme"),tool("replace_readme",{"text":edits[2]}),
+            tool("run_checks"),tool("finish")])
+        def generate(payload,remaining):
+            encoded=wire(payload,MAX_TRIAL_WIRE)
+            seen.append(len(encoded))
+            self.assertNotIn(b"FIXTURE_NOT_FOR_MODEL",encoded)
+            self.assertEqual(payload["generationConfig"],{"maxOutputTokens":8192,"candidateCount":1})
+            self.assertGreater(remaining,0)
+            self.assertEqual({x["name"] for x in payload["tools"][0]["functionDeclarations"]},
+                             {"read_readme","replace_readme","run_checks","finish"})
+            if len(payload["contents"])>1:
+                self.assertEqual(payload["contents"][1]["parts"][0]["thoughtSignature"],"opaque-signature")
+            return next(responses)
+        result=prepare_trial(self.state,self.a,generate=generate,acquire=self.acquire)
+        self.assertEqual(len(seen),MAX_STEPS)
+        self.assertGreater(max(seen),MAX_TRIAL_RESPONSE)
+        self.assertLessEqual(max(seen),MAX_TRIAL_WIRE)
+        self.assert_large_bundle(original,edits[-1],result)
+
+    def test_over_limit_source_rejected_before_model_and_candidate_refused(self):
+        over="x"*MAX_README+"\n"
+        self.assertEqual(len(over.encode()),MAX_README+1)
+        self.set_large_base(over)
+        with self.assertRaisesRegex(TrialError,"^readme_limit$"):
+            prepare_trial(self.state,self.a,generate=lambda *_:self.fail("model invoked"),acquire=self.acquire)
+        self.assertEqual(list(self.state.iterdir()),[])
+        self.set_large_base(BASE)
+        with self.assertRaisesRegex(TrialError,"^tool_denied$"):
+            prepare_trial(self.state,self.a,generate=self.generate([tool("replace_readme",{"text":over})]),acquire=self.acquire)
+        self.assertEqual(list(self.state.iterdir()),[])
+
+    def test_trial_model_response_history_step_and_time_remain_bounded(self):
+        original="é"*8191+"x\n"
+        with self.assertRaisesRegex(ModelError,"^model_limit$"):
+            run_trial_model(self.a["task"],original,
+                generate=lambda *_:tool("read_readme",sig="x"*(MAX_TRIAL_RESPONSE+1)),check=lambda *_:self.fail("check"))
+        calls=[]
+        def excessive_history(payload,remaining):
+            calls.append(len(wire(payload,MAX_TRIAL_WIRE)))
+            return tool("read_readme",sig="x"*60000)
+        with self.assertRaisesRegex(ModelError,"^model_limit$"):
+            run_trial_model(self.a["task"],original,generate=excessive_history,check=lambda *_:self.fail("check"))
+        self.assertGreater(len(calls),1);self.assertLess(len(calls),MAX_STEPS)
+        calls=[]
+        def repeated_read(*_):
+            calls.append(True);return tool("read_readme")
+        with self.assertRaisesRegex(TrialError,"^step_limit$"):
+            run_trial_model(self.a["task"],original,generate=repeated_read,check=lambda *_:self.fail("check"))
+        self.assertEqual(len(calls),MAX_STEPS)
+        clock=iter([0,0,0,61])
+        with self.assertRaisesRegex(TrialError,"^timed_out$"):
+            run_trial_model(self.a["task"],BASE,generate=repeated_read,check=lambda *_:self.fail("check"),clock=lambda:next(clock))
+
     def test_approval_and_fixed_public_fetch(self):
         for key,val in [("allowPublicFetch",False),("allowModelRead",False),("branch","dev"),
                         ("path","../secret"),("repo","evil/trial"),("baseSha","refs/heads/main")]:
