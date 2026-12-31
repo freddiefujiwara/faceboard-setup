@@ -87,3 +87,23 @@ test('reviewed upgrade accepts the shipped 0.1.11 controller and existing module
  assert.deepEqual(await readFile(join(bin,'faceboard-chromium.mjs')),await readFile(src));
  assert.ok((await readFile(join(bin,'manual-public.mjs'),'utf8')).includes('manualPublic'));
 });
+
+test('reviewed upgrade replaces shipped 0.1.12 manual module and backs up both files',async t=>{
+ const {execFile}=await import('node:child_process');const {promisify}=await import('node:util');const run=promisify(execFile);
+ const home=await mkdtemp(join(tmpdir(),'faceboard-controller-v012-'));t.after(()=>rm(home,{recursive:true,force:true}));
+ const env={...process.env,HOME:home};const bin=join(home,'.local/bin');await mkdir(bin,{recursive:true});
+ if(process.getuid()===0)return;
+ const source='devices/surface-go2/pending/chromium-controller/';
+ const get=async name=>process.env.CONTROLLER_V012?readFile(join(process.env.CONTROLLER_V012,name)):(await run('git',['show','f2cf8e103ca09618916d8c39f3d048ccfded0986:'+source+name],{encoding:'buffer'})).stdout;
+ const previous=await get('faceboard-chromium.mjs'),manual=await get('manual-public.mjs');
+ assert.equal(createHash('sha256').update(previous).digest('hex'),'55edbf17e6b6f92ebf338acf42c8afe40db3076b0fa1ca29459f2b1f8f2c7ebd');
+ for(const f of ['faceboard-chromium.mjs','target-close.mjs','public-text.mjs','capability-server.mjs','manual-public.mjs'])await writeFile(join(bin,f),await get(f));
+ const installer=new URL('../devices/surface-go2/pending/chromium-controller/install.sh',import.meta.url);
+ await assert.rejects(run('bash',[installer.pathname,'--apply'],{env}));
+ const {stdout}=await run('bash',[installer.pathname,'--upgrade-reviewed'],{env});
+ const backup=stdout.match(/Controller backup: (.*)/u)[1];
+ assert.deepEqual(await readFile(backup),previous);
+ assert.deepEqual(await readFile(join(backup,'../manual-public.mjs')),manual);
+ assert.deepEqual(await readFile(join(bin,'faceboard-chromium.mjs')),await readFile(src));
+ assert.deepEqual(await readFile(join(bin,'manual-public.mjs')),await readFile(new URL('../devices/surface-go2/pending/chromium-controller/manual-public.mjs',import.meta.url)));
+});

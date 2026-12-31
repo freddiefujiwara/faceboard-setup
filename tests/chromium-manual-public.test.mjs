@@ -18,14 +18,8 @@ test('manual browser tracks only explicitly opened public tab, never authentic D
    if(m.method==='Fetch.requestPaused')void rawCall('Fetch.fulfillRequest',{requestId:m.params.requestId,responseCode:200,responseHeaders:[{name:'Content-Type',value:'text/html'}],body:Buffer.from('<h1>Private browser fixture</h1>').toString('base64')},m.sessionId);
  });
  const call=async(method,params={},sessionId)=>{
-   if(method!=='Target.createTarget'||!params.url?.startsWith('https://example.com'))return rawCall(method,params,sessionId);
-   // Test transport only: real Chromium commits the exact HTTPS URL via
-   // interception, with no network or authenticated response involved.
-   const result=await rawCall('Target.createTarget',{...params,url:'about:blank'});
-   const {sessionId:sid}=await rawCall('Target.attachToTarget',{targetId:result.targetId,flatten:true});
-   await rawCall('Fetch.enable',{patterns:[{urlPattern:'*'}]},sid);
-   await rawCall('Page.navigate',{url:params.url},sid);
-   return result;
+   if(method==='Page.navigate'&&params.url?.startsWith('https://example.com'))await rawCall('Fetch.enable',{patterns:[{urlPattern:'*'}]},sessionId);
+   return rawCall(method,params,sessionId);
  };
  t.after(async()=>{child.kill();await new Promise(r=>child.once('close',r));await rm(profile,{recursive:true,force:true});});
  const config={publicPages:[url],tools:{Secret:{url:magic}}};
@@ -54,4 +48,27 @@ test('manual browser tracks only explicitly opened public tab, never authentic D
  await tracker.open(url);const next=await tracker.snapshot();assert.ok(next);
  await assert.rejects(handleCapability(request,{...context,read:args=>readAnonymousText({...args,fetch:async()=>({mime:'text/html',text:'<form><input type="password"></form>'})})}));
  await call('Target.closeTarget',{targetId:next.id});assert.equal(await tracker.snapshot(),null);
+});
+
+test('register exact returned loader without initial isolation or focus; reject stale, redirect and focus loss',async()=>{
+ const calls=[],diagnostics=[];let focus=false,urlNow='about:blank',loader='old',navLoader='new',transient=true,redirect=false;
+ const fake=async(method,params)=>{
+  calls.push(method);
+  if(method==='Target.createTarget')return {targetId:'target'};
+  if(method==='Target.attachToTarget')return {sessionId:'session'};
+  if(method==='Page.navigate'){urlNow=redirect?'https://example.com/other':url;loader=navLoader;return {loaderId:'new'};}
+  if(method==='Page.getFrameTree'){if(transient){transient=false;throw Error('synthetic renderer replaced');}return {frameTree:{frame:{url:urlNow,loaderId:loader,id:'frame'}}};}
+  if(method==='Page.createIsolatedWorld')return {executionContextId:1};
+  if(method==='Runtime.evaluate')return {result:{value:focus}};
+  return {};
+ };
+ const tracker=manualPublic({call:fake,config:()=>({publicPages:[url]}),diagnose:code=>diagnostics.push(code)});
+ await tracker.open(url);
+ assert.ok(diagnostics.includes('TRACKED'));assert.ok(!calls.includes('Page.createIsolatedWorld'));
+ assert.equal(await tracker.snapshot(),null);assert.ok(diagnostics.includes('FOCUS_ABSENT'));
+ focus=true;assert.ok(await tracker.snapshot());
+ focus=false;assert.equal(await tracker.snapshot(),null);
+ focus=true;loader='changed';assert.equal(await tracker.snapshot(),null);
+ redirect=true;await tracker.open(url);assert.equal(await tracker.snapshot(),null);assert.ok(diagnostics.includes('NAVIGATION_CHANGED'));
+ redirect=false;navLoader='wrong';await tracker.open(url);assert.equal(await tracker.snapshot(),null);assert.ok(diagnostics.includes('LOADER_CHANGED'));
 });

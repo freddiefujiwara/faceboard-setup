@@ -19,6 +19,7 @@ test('normal-mode controller CLI and helper through actual browser and Unix sock
  let text=await readFile(new URL('faceboard-chromium.mjs',src),'utf8');
  // Only portability and deterministic network fixtures in a private test copy.
  text=text.replaceAll("'/snap/bin/chromium'",JSON.stringify(chromium)).replaceAll("'--ozone-platform=wayland'","'--no-sandbox','--disable-dev-shm-usage','--no-proxy-server','--host-resolver-rules=MAP example.com ~NOTFOUND'").replace("manualPublic,browserPipe }","manualPublic,fixturePipe as browserPipe }").replace("'./manual-public.mjs'","'./manual-fixtures.mjs'");
+ text=text.replace("readAnonymousText(args)",`readAnonymousText({...args,fetch:async()=>({mime:"text/html",text:"<main><h1>Public fixture</h1></main>"})})`);
  await writeFile(controller,text);
  for(const module of ['target-close.mjs','public-text.mjs','manual-public.mjs'])await copyFile(new URL(module,src),join(home,module));
  const capability=(await readFile(new URL('capability-server.mjs',src),'utf8')).replace('read=readAnonymousText','read=args=>readAnonymousText({...args,fetch:async()=>({mime:"text/html",text:"<main><h1>Public fixture</h1></main>"})})');
@@ -29,9 +30,8 @@ export {manualPublic} from './manual-public.mjs';
 export function fixturePipe(child,onEvent){
  const raw=browserPipe(child,m=>{onEvent(m);if(m.method==='Fetch.requestPaused')void raw('Fetch.fulfillRequest',{requestId:m.params.requestId,responseCode:200,responseHeaders:[{name:'Content-Type',value:'text/html'}],body:Buffer.from('<h1>Private browser fixture</h1>').toString('base64')},m.sessionId);});
  return async(method,params={},sessionId)=>{
-  if(method!=='Target.createTarget'||!params.url?.startsWith('https://example.com'))return raw(method,params,sessionId);
-  const result=await raw(method,{...params,url:'about:blank'});const {sessionId:sid}=await raw('Target.attachToTarget',{targetId:result.targetId,flatten:true});
-  await raw('Fetch.enable',{patterns:[{urlPattern:'*'}]},sid);await raw('Page.navigate',{url:params.url},sid);return result;
+  if(method==='Page.navigate'&&params.url?.startsWith('https://example.com'))await raw('Fetch.enable',{patterns:[{urlPattern:'*'}]},sessionId);
+  return raw(method,params,sessionId);
  };
 }
 `);

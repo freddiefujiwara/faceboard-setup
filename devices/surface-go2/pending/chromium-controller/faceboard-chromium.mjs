@@ -26,13 +26,14 @@ if(process.argv[2]==='open'){
  const manualArgs=['--user-data-dir='+manualProfile,'--ozone-platform=wayland','--no-first-run','--no-default-browser-check'];
  let queue=Promise.resolve();
  const config=()=>localConfig(home);
+ const diagnose=code=>console.log("MANUAL_PUBLIC_"+code);
  const call=(...args)=>{if(!manualCall)throw Error('Browser unavailable');return manualCall(...args);};
  const manualServer=createServer({allowHalfOpen:true},c=>{let data='';c.setTimeout(5000,()=>c.destroy());c.on('error',()=>{});c.on('data',d=>{data+=d;if(data.length>8192)c.destroy();});c.on('end',()=>{if(c.destroyed)return;c.setTimeout(0);queue=queue.catch(()=>{}).then(async()=>{
    try{
      const url=urlOf(data.trim());let approved=false;
      try{manualPublic({call,config}).approved(url);approved=true;}catch{}
      if(!manual&&!approved){launchManual(url);}
-     else if(approved){if(!manual)launchManual(start);try{if(!await manualReady||!tracker)throw Error('Browser unavailable');await tracker.open(url);}catch{tracker?.clear();const child=spawn('/snap/bin/chromium',[...manualArgs,url],{stdio:'ignore'});child.on('error',()=>{});}}
+     else if(approved){if(!manual)launchManual(start);try{if(!await manualReady||!tracker)throw Error('Browser unavailable');await tracker.open(url);}catch{diagnose("OPEN_FALLBACK");tracker?.clear();const child=spawn('/snap/bin/chromium',[...manualArgs,url],{stdio:'ignore'});child.on('error',()=>{});}}
      else{tracker?.clear();const child=spawn('/snap/bin/chromium',[...manualArgs,url],{stdio:'ignore'});child.on('error',()=>{});}
      console.log('MANUAL_TAB_OPENED');c.end('OK\n');
    }catch{tracker?.clear();c.end('ERROR\n');}
@@ -41,11 +42,11 @@ if(process.argv[2]==='open'){
  // The normal browser profile remains unchanged. Only the primary
  // controller-owned browser gets a local debugging pipe; no TCP port.
  function launchManual(url){const child=spawn('/snap/bin/chromium',['--remote-debugging-pipe',...manualArgs,url],{stdio:['ignore','ignore','inherit','pipe','pipe']});manual=child;
- manualCall=browserPipe(child,message=>tracker?.event(message));tracker=manualPublic({call,config});const owned=tracker;manualAvailable=false;manualReady=manualCall('Browser.getVersion').then(()=>manualCall('Target.setDiscoverTargets',{discover:true})).then(()=>{manualAvailable=manual===child&&tracker===owned;return manualAvailable;}).catch(()=>{if(tracker===owned){tracker=null;manualAvailable=false;}return false;});console.log('MANUAL_BROWSER_LAUNCHED');
+ manualCall=browserPipe(child,message=>tracker?.event(message));tracker=manualPublic({call,config,diagnose});const owned=tracker;manualAvailable=false;manualReady=manualCall('Browser.getVersion').then(()=>manualCall('Target.setDiscoverTargets',{discover:true})).then(()=>{manualAvailable=manual===child&&tracker===owned;return manualAvailable;}).catch(()=>{if(tracker===owned){tracker=null;manualAvailable=false;}return false;});console.log('MANUAL_BROWSER_LAUNCHED');
  child.once('error',()=>{if(manual===child){manual=null;manualCall=null;tracker=null;manualAvailable=false;}clearInterval(idle);process.exit(1);});
  child.once('exit',()=>{if(manual===child){tracker?.clear();manual=null;manualCall=null;tracker=null;manualAvailable=false;}if(shuttingDown)process.exit(0);console.log('MANUAL_BROWSER_CLOSED');});}
  try{
-   const capability=startCapabilityServer(runtime,{config:()=>{const c=config();return {...c,tools:{},publicPages:manualAvailable?c.publicPages:undefined};},snapshot:()=>tracker?.snapshot(),call,open:async()=>{throw Error('Not available in manual mode');}});
+   const capability=startCapabilityServer(runtime,{config:()=>{const c=config();return {...c,tools:{},publicPages:manualAvailable?c.publicPages:undefined};},snapshot:()=>tracker?.snapshot(),call,read:async args=>{try{return await readAnonymousText(args);}catch{diagnose("ANON_FAILED");throw Error("Public read unavailable");}},open:async()=>{throw Error('Not available in manual mode');}});
    capability.on('error',()=>{});
  }catch{}
  launchManual(start);
