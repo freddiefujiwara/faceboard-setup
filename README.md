@@ -280,3 +280,8 @@ AppArmor, or run repository code. See the
 This command validates an operator-approved candidate in a private, offline sandbox.
 It does not run repository code or create a commit or pull request.
 See [the shell trial guide](common/dev-shell/SHELL-TRIAL.md).
+
+### Start the one approved local development job
+
+Install the optional local v2 worker alongside v1; see the [v2 guide](common/dev-local-v2/README.md).
+Only a previously approved job can be started. Voice submits no task arguments.
