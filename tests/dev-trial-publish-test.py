@@ -5,6 +5,7 @@ import tempfile
 import unittest
 import uuid
 from contextlib import redirect_stdout
+from unittest.mock import patch
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"common/dev-trial"))
 from trial import git,sha,prepare_trial
@@ -53,6 +54,19 @@ class PublishTrialTest(unittest.TestCase):
             args=["--approval",str(approval_file),"--proposal",str(result_file),"--state",str(state),"--approved-digest",p["digest"]]
             with redirect_stdout(io.StringIO()):
                 self.assertEqual(main(args,publish=lambda *_:self.fail("write")),0)
+            # Existing login is opt-in and only passed into verified publication.
+            with redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(main(args+["--use-existing-gh-auth","--gh-path","/trusted/gh"],publish=lambda *_:self.fail("write")),0)
+                self.assertNotIn("FIXTURETOKEN",output.getvalue())
+            with patch("publish_trial.trusted_gh",return_value="/trusted/gh"),patch("publish_trial.existing_gh_token",return_value="FIXTURE_TOKEN") as auth:
+                with self.assertRaises(ValueError):
+                    approved_publish(state,approval,result,"wrong",use_existing_gh_auth=True,gh_path="/trusted/gh",acquire=acquire)
+                auth.assert_not_called()
+                class ExistingRemote(Remote):
+                    def __init__(self,repo,token,h,*,gh):
+                        assert gh=="/trusted/gh";super().__init__(repo,token,h)
+                self.assertTrue(approved_publish(state,approval,result,p["digest"],use_existing_gh_auth=True,gh_path="/trusted/gh",acquire=acquire,transport=ExistingRemote)["ok"])
+                auth.assert_called_once_with("/trusted/gh")
             artifact=state/(job+".bundle");artifact.write_bytes(artifact.read_bytes()+b"changed")
             calls.clear()
             with self.assertRaises(ValueError):

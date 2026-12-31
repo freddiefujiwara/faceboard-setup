@@ -1,6 +1,7 @@
 """Unwired trusted GitHub publication scaffold. Never called by a model or worker."""
 import json
 import os
+import pwd
 import re
 import subprocess
 import selectors
@@ -47,6 +48,38 @@ def run_fixed(argv,env,cwd):
             p.wait(timeout=2)
             p.stdout.close();p.stderr.close()
 
+def trusted_gh(path):
+    """Explicit operator-selected absolute executable; no PATH lookup or symlinks."""
+    candidate=Path(path)
+    if not candidate.is_absolute() or ".." in candidate.parts or candidate.name!="gh":
+        raise BrokerError("unsafe_gh")
+    try:
+        for item in (candidate,*candidate.parents):
+            st=item.lstat()
+            if st.st_uid not in (0,os.getuid()) or stat.S_ISLNK(st.st_mode):
+                raise BrokerError("unsafe_gh")
+            if item==candidate:
+                if not stat.S_ISREG(st.st_mode) or st.st_mode & 0o022 or not os.access(item,os.X_OK):
+                    raise BrokerError("unsafe_gh")
+            elif not stat.S_ISDIR(st.st_mode) or (st.st_mode&0o022 and not (st.st_uid==0 and st.st_mode&stat.S_ISVTX)):
+                raise BrokerError("unsafe_gh")
+    except OSError:
+        raise BrokerError("unsafe_gh") from None
+    return str(candidate)
+
+def existing_gh_token(gh, *, execute=run_fixed):
+    """Opt-in, fixed account/host only; no inherited token, no persistent copy."""
+    home=Path(pwd.getpwuid(os.getuid()).pw_dir)
+    env={"HOME":str(home),"XDG_CONFIG_HOME":str(home/".config"),"PATH":"/usr/bin:/bin",
+         "LANG":"C.UTF-8","GH_HOST":"github.com","GH_PROMPT_DISABLED":"1"}
+    try:
+        token=execute([gh,"auth","token","--hostname","github.com","--user",OWNER,"--no-refresh"],env,home).decode("ascii").strip()
+        if not re.fullmatch(r"[A-Za-z0-9_-]{16,256}",token):
+            raise BrokerError("invalid_credential")
+        return token
+    except Exception:
+        raise BrokerError("invalid_credential") from None
+
 def confirm_pr(receipt, repo, branch, commit, base_sha):
     if type(receipt) is not dict or receipt.get("state")!="open":
         raise BrokerError("invalid_pr")
@@ -60,9 +93,9 @@ def confirm_pr(receipt, repo, branch, commit, base_sha):
     return url
 
 class GitHubTransport:
-    """Only trusted operator code constructs this with a dedicated token.
+    """Only trusted operator code constructs this with an explicitly authorized token.
     This module has no CLI, environment token search, or automatic invocation."""
-    def __init__(self, repo, token, home, *, execute=run_fixed):
+    def __init__(self, repo, token, home, *, execute=run_fixed, gh="/usr/bin/gh"):
         if not isinstance(repo,str) or not REPO.fullmatch(repo):
             raise BrokerError("invalid_repo")
         if not isinstance(token,str) or re.fullmatch(r"[A-Za-z0-9_-]{16,256}",token) is None:
@@ -70,7 +103,7 @@ class GitHubTransport:
         self.home=Path(home); st=self.home.lstat()
         if not stat.S_ISDIR(st.st_mode) or st.st_uid!=os.getuid() or st.st_mode & 0o077:
             raise BrokerError("unsafe_home")
-        self.repo=repo;self._token=token;self.execute=execute
+        self.repo=repo;self._token=token;self.execute=execute;self.gh=gh
 
     def _env(self):
         return {"HOME":str(self.home),"XDG_CONFIG_HOME":str(self.home),"PATH":"/usr/bin:/bin",
@@ -78,7 +111,7 @@ class GitHubTransport:
                 "GIT_CONFIG_NOSYSTEM":"1","GIT_CONFIG_GLOBAL":"/dev/null","GIT_TERMINAL_PROMPT":"0"}
 
     def _api(self,method,path,*fields):
-        argv=["/usr/bin/gh","api","--hostname","github.com","--method",method,path]
+        argv=[self.gh,"api","--hostname","github.com","--method",method,path]
         for name,value in fields:argv.extend(["-f",name+"="+value])
         try:return json.loads(self.execute(argv,self._env(),self.home))
         except Exception:raise BrokerError("operation_failed") from None

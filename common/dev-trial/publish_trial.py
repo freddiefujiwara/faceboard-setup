@@ -13,7 +13,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"dev-github"))
 from trial import approve,private_dir,git,sha,fetch_public_approved,verify_source_size,valid_text,MAX_README
 from run_trial import private_read
 from pr_contract import validate
-from broker import GitHubTransport,publish_verified
+from broker import GitHubTransport,publish_verified,trusted_gh,existing_gh_token
 
 def prepare_review(state,approval,result,digest):
     a=approve(approval)
@@ -72,11 +72,16 @@ def review_trial(state,approval,result,*,acquire=fetch_public_approved):
         diff=git(repo,home,"diff","--no-ext-diff","--no-textconv",actual["base"],actual["commit"],"--","README.md").decode("utf-8",errors="strict")
         return {"ok":True,"status":"awaiting_operator_approval","proposal":p,"diff":diff,"prUrl":None}
 
-def approved_publish(state,approval,result,digest,*,token,acquire=fetch_public_approved,transport=GitHubTransport):
+def approved_publish(state,approval,result,digest,*,token=None,acquire=fetch_public_approved,transport=GitHubTransport,gh_path=None,use_existing_gh_auth=False):
     with checked_checkout(state,approval,result,digest,acquire=acquire) as (a,p,home,repo,inspect):
-        # Trusted separate transport only. No existing token lookup or agent access.
+        # Credential lookup occurs only after independent checkout/digest verification.
+        gh=trusted_gh(gh_path) if gh_path is not None or use_existing_gh_auth else None
+        if use_existing_gh_auth:
+            if token is not None:raise ValueError("ambiguous_credential")
+            token=existing_gh_token(gh)
+        selected=transport(a["repo"],token,home,gh=gh) if gh is not None else transport(a["repo"],token,home)
         return publish_verified(proposed=p,approved_digest=digest,registered_repo=a["repo"],inspect=inspect,validate=validate,
-                                transport=transport(a["repo"],token,home),checkout=repo)
+                                transport=selected,checkout=repo)
 
 def main(argv=None,*,publish=approved_publish,review=review_trial):
     parser=argparse.ArgumentParser()
@@ -84,7 +89,10 @@ def main(argv=None,*,publish=approved_publish,review=review_trial):
     parser.add_argument("--proposal",required=True,type=Path)
     parser.add_argument("--state",required=True,type=Path)
     parser.add_argument("--approved-digest")
-    parser.add_argument("--credential-directory",type=Path)
+    credentials=parser.add_mutually_exclusive_group()
+    credentials.add_argument("--credential-directory",type=Path)
+    credentials.add_argument("--use-existing-gh-auth",action="store_true")
+    parser.add_argument("--gh-path",type=Path)
     mode=parser.add_mutually_exclusive_group()
     mode.add_argument("--apply",action="store_true")
     mode.add_argument("--review",action="store_true")
@@ -100,9 +108,13 @@ def main(argv=None,*,publish=approved_publish,review=review_trial):
         if not args.apply:
             print('{"ok":true,"status":"dry_run","prUrl":null}')
             return 0
-        if args.credential_directory is None:raise ValueError("credential_required")
-        token=private_read(private_dir(args.credential_directory)/"token",512).decode("ascii").strip()
-        receipt=publish(args.state,approval,result,args.approved_digest,token=token)
+        if args.use_existing_gh_auth:
+            receipt=publish(args.state,approval,result,args.approved_digest,gh_path=args.gh_path or Path("/usr/bin/gh"),use_existing_gh_auth=True)
+        else:
+            if args.credential_directory is None:raise ValueError("credential_required")
+            token=private_read(private_dir(args.credential_directory)/"token",512).decode("ascii").strip()
+            options={"gh_path":args.gh_path} if args.gh_path is not None else {}
+            receipt=publish(args.state,approval,result,args.approved_digest,token=token,**options)
         print(json.dumps(receipt,separators=(",",":"),ensure_ascii=True))
         return 0
     except Exception:
