@@ -78,3 +78,15 @@ new groups, extra packages, permission changes, or hardware writes at setup.
 Missing capabilities are hidden. The actual level is read back after each
 change. On a device without an accessible internal backlight, brightness
 is not offered.
+
+## OS theme
+
+When `gsettings` can read the GNOME interface settings, the adapter
+reports the OS theme (`osTheme`: `light` or `dark`) in status and
+accepts an `osTheme` change. Dark sets `color-scheme` to
+`prefer-dark` and the matching `-dark` GTK theme variant (falling
+back to `Yaru-dark`); light sets `prefer-light` and strips the
+`-dark` suffix. The change is read back, and a failure restores the
+previous values. Faceboard follows the reported OS theme for its own
+display. Devices without readable GNOME settings do not offer the
+control.
