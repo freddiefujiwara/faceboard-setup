@@ -2,17 +2,21 @@ import {publicURL} from './public-text.mjs';
 
 // Only the target explicitly opened by the Faceboard helper is eligible.
 // Browser metadata plus a fresh isolated-world focus check, never page DOM.
-export function manualPublic({call,config}) {
+export function manualPublic({call,config,diagnose=()=>{}}) {
   let active=null,generation=0;
   function clear(){active=null;generation++;}
-  async function metadata(id){
+  async function metadata(id,focus){
     const {sessionId}=await call('Target.attachToTarget',{targetId:id,flatten:true});
     try{
       const {frameTree}=await call('Page.getFrameTree',{},sessionId);
       const frame=frameTree.frame;
-      const {executionContextId}=await call('Page.createIsolatedWorld',{frameId:frame.id,worldName:'faceboard-public-focus'},sessionId);
-      const response=await call('Runtime.evaluate',{contextId:executionContextId,expression:'document.visibilityState === "visible" && document.hasFocus()',returnByValue:true},sessionId);
-      return {url:frame.url,loader:frame.loaderId,focused:response.result?.value===true};
+      let focused=false;
+      if(focus){
+        const {executionContextId}=await call('Page.createIsolatedWorld',{frameId:frame.id,worldName:'faceboard-public-focus'},sessionId);
+        const response=await call('Runtime.evaluate',{contextId:executionContextId,expression:'document.visibilityState === "visible" && document.hasFocus()',returnByValue:true},sessionId);
+        focused=response.result?.value===true;
+      }
+      return {url:frame.url,loader:frame.loaderId,focused};
     }finally{await call('Target.detachFromTarget',{sessionId}).catch(()=>{});}
   }
   function approved(value){
@@ -21,31 +25,41 @@ export function manualPublic({call,config}) {
   }
   async function open(value){
     clear();const url=approved(value),current=generation;
-    const {targetId}=await call('Target.createTarget',{url});
+    const {targetId}=await call('Target.createTarget',{url:'about:blank'});
+    const {sessionId}=await call('Target.attachToTarget',{targetId,flatten:true});
+    let navigation;
+    try{navigation=await call('Page.navigate',{url},sessionId);}
+    finally{await call('Target.detachFromTarget',{sessionId}).catch(()=>{});}
+    if(navigation.errorText||!navigation.loaderId){diagnose('NAVIGATION_FAILED');return;}
     await call('Target.activateTarget',{targetId});
-    // Capture the first committed exact URL and its loader. A redirect or
-    // unavailable browser is not mistaken for a trusted current page.
+    // Wayland may assign focus later. Register only the explicitly created
+    // target with the loader returned by Page.navigate and exact public URL.
+    // Focus is still mandatory before and after every actual read.
     for(let i=0;i<40&&current===generation;i++){
-      const state=await metadata(targetId);
-      if(state.url===url&&state.loader&&state.focused){active={id:targetId,url,loader:state.loader,generation:current};return;}
-      if(state.url!=='about:blank'&&state.url!==url)return;
+      try{
+        const state=await metadata(targetId,false);
+        if(state.url===url&&state.loader===navigation.loaderId){active={id:targetId,url,loader:state.loader,generation:current};diagnose('TRACKED');return;}
+        if(state.url!=='about:blank'&&state.url!==url){diagnose('NAVIGATION_CHANGED');return;}
+        if(state.url===url&&state.loader&&state.loader!==navigation.loaderId){diagnose('LOADER_CHANGED');return;}
+      }catch{/* The new renderer can transiently change while loading. */}
       await new Promise(r=>setTimeout(r,100));
     }
+    diagnose('NOT_TRACKED');
   }
   async function snapshot(){
-    const state=active;if(!state)return null;
+    const state=active;if(!state){diagnose('NOT_TRACKED');return null;}
     try{
       approved(state.url);
-      const now=await metadata(state.id);
-      if(active!==state||now.url!==state.url||now.loader!==state.loader){clear();return null;}
-      if(!now.focused)return null;
-      return {...state,plain:true};
-    }catch{clear();return null;}
+      const now=await metadata(state.id,true);
+      if(active!==state||now.url!==state.url||now.loader!==state.loader){clear();diagnose('LOADER_CHANGED');return null;}
+      if(!now.focused){diagnose('FOCUS_ABSENT');return null;}
+      diagnose('SNAPSHOT_OK');return {...state,plain:true};
+    }catch{clear();diagnose('SNAPSHOT_ERROR');return null;}
   }
   function event(message){
     if(!active)return;
-    if(message.method==='Target.targetDestroyed'&&message.params.targetId===active.id)clear();
-    if(message.method==='Target.targetInfoChanged'&&message.params.targetInfo.targetId===active.id&&message.params.targetInfo.url!==active.url)clear();
+    if(message.method==='Target.targetDestroyed'&&message.params.targetId===active.id){clear();diagnose('TARGET_CLOSED');}
+    if(message.method==='Target.targetInfoChanged'&&message.params.targetInfo.targetId===active.id&&message.params.targetInfo.url!==active.url){clear();diagnose('NAVIGATION_CHANGED');}
   }
   return {clear,open,snapshot,approved,event};
 }
