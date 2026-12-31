@@ -1,0 +1,127 @@
+#!/usr/bin/python3 -I
+"""Fixed local development-job CLI. No shell, remote socket or arbitrary URL."""
+import json
+import os
+import socket
+import stat
+import sys
+from pathlib import Path
+import re
+
+LIMIT = 8192
+UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", re.ASCII)
+ALIAS = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,47}", re.ASCII)
+
+def exact(value, keys):
+    return type(value) is dict and set(value) == set(keys)
+
+def is_id(value):
+    return isinstance(value, str) and UUID.fullmatch(value) is not None
+
+
+
+def request(args, path, input_data=None):
+    if args == ["discover"]:
+        body = {"version": 1, "operation": "discover"}
+    elif args == ["submit-approved"] and input_data is None:
+        body = {"version": 1, "operation": "submit_approved_dev_job"}
+    elif args == ["submit"] and exact(input_data, {"repoAlias", "task", "requestId"}):
+        alias, task, rid = input_data["repoAlias"], input_data["task"], input_data["requestId"]
+        if not isinstance(alias, str) or not ALIAS.fullmatch(alias) or not isinstance(task, str) or not 0 < len(task.encode("utf-8")) <= 512 or not is_id(rid):
+            raise ValueError
+        body = dict(version=1, operation="submit_dev_job", repoAlias=alias, task=task, requestId=rid)
+    elif len(args) == 2 and args[0] in ("status", "cancel") and is_id(args[1]):
+        body = dict(version=1, operation={"status":"job_status","cancel":"cancel_job"}[args[0]], jobId=args[1])
+    else:
+        raise ValueError
+    st = path.lstat()
+    parent = path.parent.lstat()
+    if (not stat.S_ISSOCK(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o077 or
+            not stat.S_ISDIR(parent.st_mode) or parent.st_uid != os.getuid() or parent.st_mode & 0o077):
+        raise ValueError
+    raw = json.dumps(body, ensure_ascii=True, separators=(",", ":")).encode() + b"\n"
+    if len(raw) > LIMIT:
+        raise ValueError
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+        conn.settimeout(5)
+        conn.connect(str(path))
+        conn.sendall(raw)
+        conn.shutdown(socket.SHUT_WR)
+        data = b""
+        while not data.endswith(b"\n"):
+            fragment = conn.recv(min(1024, LIMIT + 1 - len(data)))
+            if not fragment:
+                raise ValueError
+            data += fragment
+            if len(data) > LIMIT:
+                raise ValueError
+    value = json.loads(data)
+    if type(value) is not dict or type(value.get("version")) is not int or value["version"] != 1 or type(value.get("ok")) is not bool:
+        raise ValueError
+    if value["ok"]:
+        if args == ["discover"]:
+            if not exact(value, {"version", "ok", "capabilities", "mode"}) or value["mode"] != "local-readme" or value["capabilities"] not in (["submit_dev_job", "job_status", "cancel_job"], ["submit_dev_job", "job_status", "cancel_job", "submit_approved_dev_job"]):
+                raise ValueError
+        else:
+            if not exact(value, {"version", "ok", "job"}) or type(value["job"]) is not dict:
+                raise ValueError
+            job = value["job"]
+            keys = {"jobId", "repoAlias", "status", "summary", "prUrl"}
+            published = job.get("status") == "published"
+            if not exact(job, keys | ({"repository"} if published else set())):
+                raise ValueError
+            summaries = {"queued":"Approved README trial accepted.","running":"Approved README trial accepted.",
+                         "awaiting_review":"README proposal verified; awaiting operator review. No GitHub write.",
+                         "published":"Approved README pull request created and verified.",
+                         "failed":"README trial failed.","cancelled":"README trial cancelled.",
+                         "timed_out":"README trial time limit exceeded.","interrupted":"Worker restarted before completion."}
+            if not is_id(job["jobId"]) or not isinstance(job["repoAlias"], str) or not ALIAS.fullmatch(job["repoAlias"]) or job["status"] not in summaries or job["summary"] != summaries[job["status"]]:
+                raise ValueError
+            if published:
+                repo=job["repository"]; url=job["prUrl"]
+                if (not isinstance(repo,str) or not re.fullmatch(r"freddiefujiwara/[A-Za-z0-9][A-Za-z0-9_.-]{0,79}",repo) or
+                        not isinstance(url,str) or not re.fullmatch(r"https://github\.com/"+re.escape(repo)+r"/pull/[1-9][0-9]{0,17}",url)):
+                    raise ValueError
+            elif job["prUrl"] is not None:
+                raise ValueError
+            if args == ["submit"] and job["repoAlias"] != body["repoAlias"]:
+                raise ValueError
+            if args[0] in ("status","cancel") and job["jobId"] != body["jobId"]:
+                raise ValueError
+    elif not exact(value, {"version", "ok", "code"}) or value["code"] not in {"invalid", "unsupported", "not_approved", "busy", "not_found", "state_limit"}:
+        raise ValueError
+    return value
+
+
+def main():
+    root = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
+    try:
+        args = sys.argv[1:]
+        data = None
+        if args == ["submit"]:
+            raw = sys.stdin.buffer.read(LIMIT + 1)
+            if len(raw) > LIMIT:
+                raise ValueError
+            data = json.loads(raw)
+        elif args == ["submit-approved"] and not sys.stdin.isatty() and sys.stdin.buffer.read(1):
+            raise ValueError
+        result = request(args, root / "faceboard-dev-local-jobs.sock", data)
+        if result["ok"]:
+            if args == ["discover"]:
+                output = {"ok": True, "devJobs": True, "mode": "local-readme"}
+                if "submit_approved_dev_job" in result["capabilities"]:
+                    output["submitApproved"] = True
+            else:
+                output = {"ok": True, **result["job"]}
+                output.pop("repoAlias")
+        else:
+            output = {"ok": False, "code": result["code"]}
+        print(json.dumps(output, ensure_ascii=True, separators=(",", ":")))
+        return 0
+    except Exception:
+        print('{"ok":false,"code":"unavailable"}')
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

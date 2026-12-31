@@ -92,8 +92,8 @@ def verified_archive(path, expected):
     return data
 
 
-def stage_files(data, root):
-    selected = {"package/" + f: f for f in FILES}
+def stage_files(data, root, files=FILES):
+    selected = {"package/" + f: f for f in files}
     seen = set()
     staged = set()
     manifest = None
@@ -142,6 +142,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Verify exact npm tarball; no installation unless --apply is supplied.")
     parser.add_argument("--tarball", required=True, type=Path)
     parser.add_argument("--integrity", required=True)
+    parser.add_argument("--variant", choices=("v1","v2"),default="v1")
     parser.add_argument("--apply", action="store_true")
     args = parser.parse_args(argv)
     old_umask = os.umask(0o077)
@@ -155,10 +156,11 @@ def main(argv=None):
         data = verified_archive(args.tarball, decode_integrity(args.integrity))
         with tempfile.TemporaryDirectory(prefix=".faceboard-verified-", dir=home) as directory:
             stage = Path(directory)
-            stage_files(data, stage)
+            files=FILES if args.variant=="v1" else tuple(f.replace("common/dev-local/","common/dev-local-v2/",1) if f.startswith("common/dev-local/") else f for f in FILES)
+            stage_files(data, stage, files)
             if args.apply:
                 result = subprocess.run(
-                    ["/bin/bash", stage / FILES[0], "--apply"],
+                    ["/bin/bash", stage / files[0], "--apply"],
                     cwd=stage, env={"HOME": str(home), "PATH": "/usr/bin:/bin", "LANG": "C", "LC_ALL": "C"},
                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                     timeout=120, check=False,
