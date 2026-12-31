@@ -1,0 +1,18 @@
+[Unit]
+Description=Faceboard Gemini Live voice
+After=faceboard.service pipewire.service pipewire-pulse.service
+Wants=faceboard.service
+Conflicts=faceboard-muse.service
+
+[Service]
+Type=exec
+WorkingDirectory=%h/.local/share/faceboard-voice
+ExecStartPre=/usr/bin/test -f %h/.local/share/faceboard-voice/node_modules/faceboard-gemini/bin/faceboard-gemini.js
+ExecStart=%h/.local/bin/mise exec -- node %h/.local/share/faceboard-voice/node_modules/faceboard-gemini/bin/faceboard-gemini.js
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=10
+UMask=0077
+
+[Install]
+WantedBy=default.target
