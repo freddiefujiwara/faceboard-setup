@@ -151,5 +151,96 @@ class ApplyTests(unittest.TestCase):
         self.assertEqual(apply.status(),"complete")
 
 
+
+    def voice_fixture(self):
+        voice = self.root / 'voice'
+        voice.mkdir()
+        package = voice / 'node_modules/faceboard-gemini'
+        package.mkdir(parents=True)
+        (package/'package.json').write_text('{"name":"faceboard-gemini","version":"0.1.3"}')
+        (voice/'package.json').write_text('{"dependencies":{"faceboard-gemini":"0.1.3"}}')
+        for name, value in [('VOICE',voice),('VOICE_KEY',self.root/'config/gemini-key.json')]:
+            p=patch.object(apply,name,value);p.start();self.addCleanup(p.stop)
+        return voice
+
+    def test_voice_candidate_is_separate_and_guarded(self):
+        voice=self.voice_fixture()
+        rows=[{'name':'faceboard-gemini','current':'0.1.3','candidate':'0.1.4'}]
+        with patch.object(apply,'supported',return_value=True),patch.object(apply,'idle_call',return_value=True),patch.object(apply,'voice_ready',return_value=False):
+            self.assertEqual(apply.available(rows),[])
+        with patch.object(apply,'supported',return_value=True),patch.object(apply,'idle_call',return_value=True),patch.object(apply,'voice_ready',return_value=True):
+            self.assertIn('faceboard-gemini',apply.available(rows))
+        self.assertNotIn('faceboard-gemini',apply.installed())
+        self.assertEqual(apply.voice_installed(),'0.1.3')
+        self.assertEqual(apply.validate_plan({'faceboard-gemini':'0.1.4'}),{'faceboard-gemini':'0.1.4'})
+        (voice/'package.json').write_text('{"dependencies":{"faceboard-gemini":"0.1.3","evil":"1.0.0"}}')
+        with self.assertRaises(ValueError):apply.voice_installed()
+
+    def test_voice_ready_needs_exact_reviewed_service_and_muse(self):
+        self.voice_fixture()
+        expected='%h/.local/bin/mise exec -- node %h/.local/share/faceboard-voice/node_modules/faceboard-gemini/bin/faceboard-gemini.js'
+        states={('faceboard-gemini.service','LoadState'):'loaded',('faceboard-gemini.service','ActiveState'):'inactive',('faceboard-gemini.service','UnitFileState'):'disabled',('faceboard-muse.service','ActiveState'):'active'}
+        def command(args,**kwargs):
+            if 'cat' in args:return '[Service]\nExecStart='+expected
+            return states[(args[3],args[5])]
+        with patch.object(apply,'command',side_effect=command):
+            self.assertTrue(apply.voice_ready())
+            states[('faceboard-gemini.service','ActiveState')]='active'
+            self.assertFalse(apply.voice_ready())
+        with patch.object(apply,'command',return_value='ExecStart=/bin/sh'):
+            self.assertFalse(apply.voice_ready())
+
+    def stage_voice_fixture(self,stage,version,node,mise):
+        self.assertEqual(version,'0.1.4')
+        self.assertEqual(node,'24.24.0')
+        package=stage/'node_modules/faceboard-gemini'
+        package.mkdir(parents=True)
+        (package/'package.json').write_text(json.dumps({'name':'faceboard-gemini','version':version}))
+        (stage/'package.json').write_text(json.dumps({'dependencies':{'faceboard-gemini':version}}))
+
+    def test_voice_only_update_and_rollback_never_restart_services(self):
+        voice=self.voice_fixture()
+        for success in (False,True):
+            with patch.object(apply,'supported',return_value=True),patch.object(apply,'active',return_value=True),patch.object(apply,'idle_call',return_value=True),patch.object(apply,'voice_ready',return_value=True),patch.object(apply,'running_node',return_value='24.24.0'),patch.object(apply.inventory,'npm_latest',return_value='0.1.4'),patch.object(apply,'stage_voice',side_effect=self.stage_voice_fixture),patch.object(apply,'healthy',side_effect=[success,True]),patch.object(apply,'command') as command:
+                if success:
+                    apply.update({'faceboard-gemini':'0.1.4'})
+                    self.assertEqual(apply.voice_installed(),'0.1.4')
+                    self.assertEqual(len(list(self.root.glob('previous-voice-*'))),1)
+                else:
+                    with self.assertRaises(RuntimeError):apply.update({'faceboard-gemini':'0.1.4'})
+                    self.assertEqual(apply.voice_installed(),'0.1.3')
+                    self.assertEqual(len(list(self.root.glob('previous-voice-*'))),0)
+                command.assert_not_called()
+                self.assertEqual(apply.installed()['faceboard'],'1.0.0')
+
+    def test_voice_update_rejects_active_provider_and_combined_rollback(self):
+        self.voice_fixture()
+        with patch.object(apply,'supported',return_value=True),patch.object(apply,'active',return_value=True),patch.object(apply,'idle_call',return_value=True),patch.object(apply,'voice_ready',return_value=False):
+            with self.assertRaises(ValueError):apply.queue({'faceboard-gemini':'0.1.4'})
+            with self.assertRaises(ValueError):apply.update({'faceboard-gemini':'0.1.4'})
+        def latest(name):return '0.1.4' if name=='faceboard-gemini' else '1.0.1'
+        with patch.object(apply,'supported',return_value=True),patch.object(apply,'active',return_value=True),patch.object(apply,'idle_call',return_value=True),patch.object(apply,'voice_ready',return_value=True),patch.object(apply,'running_node',return_value='24.24.0'),patch.object(apply.inventory,'npm_latest',side_effect=latest),patch.object(apply,'stage_voice',side_effect=self.stage_voice_fixture),patch.object(apply,'stage_install',side_effect=self.stage),patch.object(apply,'healthy',side_effect=[False,True]),patch.object(apply,'command') as command:
+            with self.assertRaises(RuntimeError):apply.update({'faceboard':'1.0.1','faceboard-gemini':'0.1.4'})
+            self.assertEqual(apply.voice_installed(),'0.1.3')
+            self.assertEqual(apply.installed()['faceboard'],'1.0.0')
+            self.assertEqual(command.call_count,2)
+
+
+    def test_voice_stage_registry_install_and_syntax_check(self):
+        stage=self.root/'stage';stage.mkdir()
+        package=stage/'node_modules/faceboard-gemini';(package/'bin').mkdir(parents=True)
+        (package/'package.json').write_text('{"name":"faceboard-gemini","version":"0.1.4"}')
+        executable=package/'bin/faceboard-gemini.js';executable.write_text('');executable.chmod(0o755)
+        with patch.object(apply,'command') as command:
+            apply.stage_voice(stage,'0.1.4','24.24.0')
+            first=command.call_args_list[0].args[0]
+            self.assertIn('faceboard-gemini@0.1.4',first)
+            self.assertIn('--ignore-scripts',first)
+            self.assertIn('--save-exact',first)
+            self.assertIn('--registry=https://registry.npmjs.org',first)
+            self.assertIn(stage,first)
+            self.assertEqual(command.call_args_list[1].args[0][-3:],['node','--check',executable])
+            with self.assertRaises(ValueError):apply.stage_voice(stage,'0.1.5','24.24.0')
+
 if __name__ == "__main__":
     unittest.main()

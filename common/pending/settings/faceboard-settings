@@ -453,6 +453,9 @@ def handle(request):
             except (OSError, ValueError, subprocess.SubprocessError):
                 pass
             result["updates"]["updateable"] = update_apply.available(result["updates"]["user"])
+            for row in result["updates"]["user"]:
+                if row["name"] == update_inventory.VOICE_PACKAGE and row.get("current") and row.get("candidate") and row["current"] != row["candidate"] and row["name"] not in result["updates"]["updateable"]:
+                    row["blockedReason"] = "通話を終了してMuseに切り替えてから更新"
         return result
     caps = capabilities()
     if action == "voice" and caps.get("voice"):

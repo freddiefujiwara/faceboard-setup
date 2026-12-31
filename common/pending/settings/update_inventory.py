@@ -11,6 +11,7 @@ import urllib.request
 from pathlib import Path
 
 PACKAGES = ("faceboard", "faceboard-ui", "faceboard-muse", "faceboard-setup", "board-json", "board-json-ui")
+VOICE_PACKAGE = "faceboard-gemini"
 APT_PACKAGES = ("labwc", "waybar")
 ENV = {**os.environ, "LC_ALL": "C", "LANG": "C"}
 VERSION = re.compile(r"^[0-9][0-9A-Za-z.+:~_-]{0,79}$")
@@ -47,6 +48,8 @@ def metadata(path, name):
 def installed_package(name, root):
     if name == "faceboard-setup":
         return metadata(Path(__file__).resolve().parents[3] / "package.json", name)
+    if name == VOICE_PACKAGE:
+        return metadata(Path.home() / ".local/share/faceboard-voice/node_modules" / name / "package.json", name)
     if root is None:
         return None
     candidates = [root / "node_modules" / name / "package.json"]
@@ -62,7 +65,7 @@ def installed_package(name, root):
 
 
 def npm_latest(name):
-    if name not in PACKAGES:
+    if name not in (*PACKAGES, VOICE_PACKAGE):
         return None
     try:
         req = urllib.request.Request("https://registry.npmjs.org/" + name + "/latest",
@@ -160,6 +163,9 @@ def collect():
     app = os.environ.get("FACEBOARD_APP_ROOT")
     root = Path(app) if app and Path(app).is_absolute() else None
     packages = [(name, installed_package(name, root)) for name in PACKAGES]
+    voice = installed_package(VOICE_PACKAGE, root)
+    if voice:
+        packages.append((VOICE_PACKAGE, voice))
     tools = [(name, mise_current(name)) for name in ("node", "python")]
     # All network lookups only happen when the user presses Check. They are
     # bounded and independent: a failed lookup stays unknown, not up to date.

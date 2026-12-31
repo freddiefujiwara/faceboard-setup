@@ -9,6 +9,7 @@ python3 -B tests/desktop-install-test.py
 bash tests/setup.sh
 bash tests/japanese-osk.sh
 bash tests/tab-focus.sh
+python3 -B tests/voice-provider-test.py
 python3 -B tests/device-settings-test.py
 python3 -B tests/update-inventory-test.py
 python3 -B tests/update-apply-test.py

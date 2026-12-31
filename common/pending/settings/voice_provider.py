@@ -1,5 +1,7 @@
 """Select one local voice service. Never return or print a credential."""
 import json
+import fcntl
+from contextlib import contextmanager
 import os
 from pathlib import Path
 import re
@@ -62,7 +64,32 @@ def checked(*args):
         raise RuntimeError("voice service switch failed")
 
 
+@contextmanager
+def provider_lock(filename):
+    # Same lock for settings transitions and voice-package updates. Never
+    # change service selection while the reviewed package directory is swapped.
+    parent = filename.parent
+    if any(p.is_symlink() for p in (parent, *parent.parents)):
+        raise ValueError("Unsafe voice configuration path")
+    parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd = os.open(parent / ".gemini-voice.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "r+") as lock:
+        info = os.fstat(lock.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+            raise ValueError("Unsafe voice lock")
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise RuntimeError("Voice package update or switch in progress") from error
+        yield
+
+
 def switch(request, filename, write_config):
+    with provider_lock(filename):
+        return switch_locked(request, filename, write_config)
+
+
+def switch_locked(request, filename, write_config):
     provider, key = request.get("provider"), request.get("apiKey")
     if provider not in UNITS or not isinstance(key, str) or (key and not KEY.fullmatch(key)) or (provider == "muse" and key):
         raise ValueError("invalid voice selection")

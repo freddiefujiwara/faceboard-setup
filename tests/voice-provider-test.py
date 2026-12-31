@@ -93,5 +93,13 @@ class Voice(unittest.TestCase):
         with patch.object(voice,"systemctl",side_effect=OSError):
             self.assertFalse(voice.available())
 
+    def test_voice_update_lock_blocks_concurrent_settings_switch(self):
+        with patch.object(voice, 'systemctl', self.ctl):
+            with voice.provider_lock(self.key):
+                with self.assertRaises(RuntimeError):
+                    voice.switch({'provider':'gemini','apiKey':'fixture'},self.key,self.write)
+            self.assertEqual(self.commands,[])
+            self.assertFalse(self.key.exists())
+
 if __name__ == "__main__":
     unittest.main()

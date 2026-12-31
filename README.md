@@ -217,3 +217,14 @@ to disable search without disabling the local Faceboard tools.
 
 See [local capabilities](common/capabilities/README.md). It is opt-in;
 older browser controllers are not changed or accessed.
+
+## Managed voice updates
+
+The independent Gemini package lives in its own voice directory, not
+the display application. The update screen can show its published
+version. Update it only when Muse is selected, Gemini is stopped and
+disabled, and no call is active. The worker never selects a different
+provider. It stages the exact version, checks the entry point, exchanges
+the separate voice package directory, and keeps the prior directory
+for rollback. The private key and service files remain unchanged. The
+Faceboard core must support the managed Gemini package and blocked-reason UI.
