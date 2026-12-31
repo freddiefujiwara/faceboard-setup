@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from trial import approve, prepare_trial, private_dir
-from model_loop import GeminiTransport
+from model_loop import GeminiTrialTransport
 
 def private_read(path, limit):
     fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
@@ -20,7 +20,7 @@ def private_read(path, limit):
     if len(data)>limit:raise ValueError("file_limit")
     return data
 
-def main(argv=None, *, prepare=prepare_trial, transport=GeminiTransport):
+def main(argv=None, *, prepare=prepare_trial, transport=GeminiTrialTransport):
     parser=argparse.ArgumentParser()
     parser.add_argument("--approval",type=Path,required=True)
     parser.add_argument("--state",type=Path,required=True)

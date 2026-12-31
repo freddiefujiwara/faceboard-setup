@@ -142,7 +142,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Verify exact npm tarball; no installation unless --apply is supplied.")
     parser.add_argument("--tarball", required=True, type=Path)
     parser.add_argument("--integrity", required=True)
-    parser.add_argument("--variant", choices=("v1","v2"),default="v1")
+    parser.add_argument("--variant", choices=("v1","v2","v3"),default="v1")
     parser.add_argument("--apply", action="store_true")
     args = parser.parse_args(argv)
     old_umask = os.umask(0o077)
@@ -157,6 +157,8 @@ def main(argv=None):
         with tempfile.TemporaryDirectory(prefix=".faceboard-verified-", dir=home) as directory:
             stage = Path(directory)
             files=FILES if args.variant=="v1" else tuple(f.replace("common/dev-local/","common/dev-local-v2/",1) if f.startswith("common/dev-local/") else f for f in FILES)
+            if args.variant=="v3":
+                files=("common/dev-local-v3/install.sh",)+tuple(f for f in files[1:] if f!="common/dev-local-v2/faceboard-dev-local-job")
             stage_files(data, stage, files)
             if args.apply:
                 result = subprocess.run(

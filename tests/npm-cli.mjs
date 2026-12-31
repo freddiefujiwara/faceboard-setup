@@ -78,6 +78,9 @@ test('optional local README worker install keeps old fixture commands and refuse
  try {
   assert.match(run(home,'--help').stdout,/faceboard-setup dev-local/);
   assert.match(run(home,'dev-local').stdout,/No service is started/);
+  assert.match(run(home,'--help').stdout,/faceboard-setup dev-local-v3/);
+  assert.match(run(home,'dev-local-v3').stdout,/No service is started/);
+  assert.equal(run(home,'dev-local-v3','--apply','extra').status,2);
   assert.equal(run(home,'dev-local','--apply','extra').status,2);
   assert.deepEqual(readdirSync(home),[]);
   const existing=run(home,'dev-jobs','--apply');

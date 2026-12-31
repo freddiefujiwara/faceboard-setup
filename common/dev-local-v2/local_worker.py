@@ -23,9 +23,9 @@ ROOT = Path(__file__).resolve().parents[1]
 for module in ("dev-jobs", "dev-trial", "dev-model"):
     sys.path.insert(0, str(ROOT/module))
 from worker import Jobs, ALIAS, is_id, safe_directory, serve, read_private, rejected
-from trial import approve, prepare_trial
+from trial import approve, prepare_trial, TrialError
 from run_trial import private_read
-from model_loop import GeminiTransport
+from model_loop import GeminiTrialTransport, ModelError
 from pr_contract import validate, canonical
 
 MODE = "local-readme"
@@ -38,6 +38,41 @@ SUMMARIES = {"queued": ACCEPTED, "running": ACCEPTED, "awaiting_review": AWAITIN
              "failed": "README trial failed.", "cancelled": "README trial cancelled.",
              "timed_out": "README trial time limit exceeded.",
              "interrupted": "Worker restarted before completion."}
+
+
+# Only reviewed literal error codes from these exact internal exception classes
+# can be emitted to the operator journal. Never stringify an exception, its
+# cause, subprocess output, request data, model response, or credential.
+TRIAL_FAILURE_CODES = frozenset({
+    "not_approved","unsafe_directory","input_limit","cancelled","git_timeout",
+    "git_output_limit","git_failed","unsafe_source","source_limit","timed_out",
+    "model_response","model_tool_count","model_arguments","tool_denied","step_limit",
+    "invalid_sha","unprivileged_required","job_exists","stale_base","invalid_readme",
+    "readme_limit","checks_required","invalid_commit","bundle_limit",
+})
+MODEL_FAILURE_CODES = frozenset({
+    "model_limit","invalid_model","invalid_key","model_redirect","model_response",
+    "model_unavailable","model_auth_denied","model_rate_limited","model_request_rejected",
+    "model_service_error","model_http_error","not_approved","cancelled","timed_out","model_tool_count",
+    "model_arguments","fixture_changed","tool_denied","step_limit",
+})
+FAILURE_CODES = TRIAL_FAILURE_CODES | MODEL_FAILURE_CODES | {"internal_error","cleanup_failed"}
+
+def failure_code(error):
+    allowed = TRIAL_FAILURE_CODES if type(error) is TrialError else MODEL_FAILURE_CODES if type(error) is ModelError else ()
+    if allowed and len(error.args)==1 and type(error.args[0]) is str and error.args[0] in allowed:
+        return error.args[0]
+    return "internal_error"
+
+def report_failure(code):
+    # Keep even an accidental caller-provided value out of the journal.
+    if type(code) is not str or code not in FAILURE_CODES:
+        code="internal_error"
+    try:
+        print("faceboard-dev-local-failure "+code,file=sys.stderr,flush=True)
+    except (OSError, ValueError):
+        # Diagnostics never change job/receipt semantics.
+        pass
 
 
 def validate_approval(data):
@@ -71,7 +106,7 @@ def sync_dir(path):
     finally: os.close(fd)
 
 
-def model_transport(directory, factory=GeminiTransport, *, use_existing=False, existing_path=None):
+def model_transport(directory, factory=GeminiTrialTransport, *, use_existing=False, existing_path=None):
     directory = safe_directory(directory)
     cfg = json.loads(private_read(directory/"model.json",1024))
     if (type(cfg) is not dict or set(cfg)!={"version","model"} or
@@ -247,7 +282,7 @@ class LocalJobs(Jobs):
         deadline=time.monotonic()+self.timeout
         def stopped():
             return event.is_set() or time.monotonic()>=deadline
-        status="failed"
+        status="failed"; diagnostic="internal_error"
         try:
             if stopped():
                 raise ValueError("cancelled")
@@ -271,20 +306,22 @@ class LocalJobs(Jobs):
                     raise ValueError("cancelled")
                 os.rename(stage,final); sync_dir(self.artifacts)
             status="awaiting_review"
-        except Exception:
-            pass
+        except Exception as error:
+            diagnostic=failure_code(error)
         with self.lock:
             if event.is_set():
-                status="cancelled"
+                status="cancelled"; diagnostic="cancelled"
             elif time.monotonic()>=deadline:
-                status="timed_out"
+                status="timed_out"; diagnostic="timed_out"
             if status!="awaiting_review":
                 try: self.remove_artifact(job_id)
-                except Exception: status="failed"
+                except Exception: status="failed"; diagnostic="cleanup_failed"
             job["status"],job["summary"]=status,SUMMARIES[status]
             self.save(job)
             self.active=None
             self.cancel.pop(job_id,None)
+            if status!="awaiting_review":
+                report_failure(diagnostic)
 
 
 def operator_review(state,approval,job):

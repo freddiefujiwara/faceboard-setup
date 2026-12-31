@@ -30,9 +30,15 @@ arbitrary remote URLs. The caller must run as a low-privilege operator; a
 separate OS-level disk/process quota is recommended for real source fetch.
 Git subprocesses have time, CPU, address space, per-file and output limits.
 Source size is checked after acquisition. Only an ordinary 100644 README object
-(8 KiB UTF-8 maximum) is read and exposed to the bounded Gemini function loop.
+(16 KiB UTF-8 maximum) is read and exposed to the bounded Gemini function loop.
 No arbitrary shell, file reads, network, or publication are model tools. Exact
 opaque model thought-signature parts are preserved for continuations.
+The trial permits at most eight model steps, 60 seconds by default
+(maximum 120 seconds), 8,192 output tokens per model response, and
+64 KiB response wire data. Its request history has a separate 512 KiB
+cap to allow repeated 16 KiB README reads and replacements with JSON
+escaping; the synthetic fixture retains its original 64 KiB request cap.
+Oversized source README blobs are rejected before any model call.
 
 An isolated temporary bare repository constructs the new Git tree using an
 alternate index. The checked nonempty diff must change README.md only and pass

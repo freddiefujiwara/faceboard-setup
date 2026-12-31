@@ -33,9 +33,19 @@ jobs:
           ref: 28504bbb12e9d1802e6214cdf5fd611d2b44bd95
           path: gemini-v2
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: freddiefujiwara/faceboard-setup
+          ref: dc72d3ea2133f75ab81015613ec157218a6b321a
+          path: exact-v2
+          persist-credentials: false
       - name: Real old and new installed worker compatibility
         run: FACEBOARD_V1_ROOT="$PWD/exact-v1" python3 -B tests/dev-local-v2-install-test.py -v
       - name: Real installed helper, private socket, Git and both adapter entrypoints
         run: GEMINI_LOCAL_MODULE="$PWD/gemini-v1/dev-jobs.mjs" GEMINI_APPROVED_MODULE="$PWD/gemini-v2/dev-jobs.mjs" python3 -B tests/dev-local-v2-test.py -v
+      - name: Immutable installed v3 worker with exact 0.1.15 v2 helper
+        run: FACEBOARD_V2_ROOT="$PWD/exact-v2" python3 -B tests/dev-local-v3-install-test.py -v
+      - name: Redacted failure diagnostics
+        run: python3 -B tests/dev-local-failure-test.py -v
       - run: npm test
       - run: npm run test:pack

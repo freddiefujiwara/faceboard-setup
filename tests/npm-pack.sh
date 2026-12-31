@@ -13,6 +13,7 @@ for(const file of ['common/dev-local/install.sh','common/dev-local/INSTALL.md','
 for(const file of ['common/dev-local/install-verified.py','tests/dev-local-verified-test.py']) assert(files.includes(file),file);
 for(const file of ['common/dev-shell/probe.py','common/dev-shell/probe-adapter.py','common/dev-shell/README.md','tests/dev-shell-probe-test.py']) assert(files.includes(file),file);
 for(const file of ['common/dev-shell/shell_trial.py','common/dev-shell/shell-trial-adapter.py','common/dev-shell/SHELL-TRIAL.md','tests/dev-shell-trial-test.py']) assert(files.includes(file),file);
+for(const file of ['common/dev-local-v3/install.sh','common/dev-local-v3/README.md','tests/dev-local-v3-install-test.py','tests/dev-local-failure-test.py']) assert(files.includes(file),file);
 for(const file of ['common/dev-local-v2/install.sh','common/dev-local-v2/local_worker.py','common/dev-local-v2/faceboard-dev-local-job','common/dev-local-v2/README.md','tests/dev-local-v2-test.py','tests/dev-local-v2-install-test.py']) assert(files.includes(file),file);
 assert(files.every(f=>!f.startsWith('.git')&&!f.startsWith('.github/')));
 JS
@@ -57,6 +58,9 @@ if [[ $(id -u) != 0 ]]; then
   HOME="$tmp/home" npx --no-install faceboard-setup dev-local-v2 --apply
   test -x "$tmp/home/.local/bin/faceboard-dev-local-job-v2"
   test -x "$tmp/home/.local/bin/faceboard-dev-local-worker-v2"
+  HOME="$tmp/home" npx --no-install faceboard-setup dev-local-v3 --apply
+  test -x "$tmp/home/.local/bin/faceboard-dev-local-worker-v3"
+  "$tmp/home/.local/bin/faceboard-dev-local-worker-v3" --help | grep -q -- "--approval"
   test -x "$tmp/home/.local/bin/faceboard-dev-local-job"
   test -x "$tmp/home/.local/bin/faceboard-dev-local-worker"
   test ! -e "$tmp/home/.config/faceboard"
