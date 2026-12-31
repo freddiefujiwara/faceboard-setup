@@ -22,7 +22,7 @@ Start once from a fresh Ubuntu user account with an internet connection.
 Download the release installer and run it:
 
 ```sh
-curl -fsSL -o faceboard-install.sh https://raw.githubusercontent.com/freddiefujiwara/faceboard-setup/v0.1.13/install.sh
+curl -fsSL -o faceboard-install.sh https://raw.githubusercontent.com/freddiefujiwara/faceboard-setup/v0.1.14/install.sh
 bash faceboard-install.sh --apply
 ```
 
@@ -186,7 +186,7 @@ by the default setup. A real-device test is still required.
 
 Keep the existing Muse service. The independently published
 [faceboard-gemini](https://github.com/freddiefujiwara/faceboard-gemini)
-package is pinned to version 0.1.4 in `common/versions.env`.
+package is pinned to version 0.1.5 in `common/versions.env`.
 Use Node.js 24 from mise. On the desktop install `pulseaudio-utils`
 if `parec` and `pacat` are missing.
 
@@ -194,7 +194,7 @@ End any active voice call and select Muse before installing or updating.
 Save a copy of the previous voice package directory for rollback.
 
 ```sh
-npm install --prefix ~/.local/share/faceboard-voice --ignore-scripts --save-exact faceboard-gemini@0.1.4
+npm install --prefix ~/.local/share/faceboard-voice --ignore-scripts --save-exact faceboard-gemini@0.1.5
 faceboard-setup voice --apply
 ```
 
@@ -221,7 +221,7 @@ older browser controllers are not changed or accessed.
 ### Upgrade the reviewed Surface controller
 
 Keep Muse selected and end the current call. The following commands
-use the installed 0.1.13 package and do not restart any service:
+use the installed 0.1.14 package and do not restart any service:
 
 ```sh
 faceboard-setup capabilities --apply
@@ -245,3 +245,21 @@ Nothing is started by the installer. This is a local synthetic test only;
 it never executes arbitrary shell commands, authenticates to GitHub or
 creates a real PR. A separately approved isolated runner and restricted
 transport are needed for real development jobs.
+
+## Optional Surface-local README development
+
+The separate [local development guide](common/dev-local/INSTALL.md)
+explains setup, private approvals and operator review. Install the fixed
+worker with `faceboard-setup dev-local --apply` only after review.
+The default command is a dry run. No service starts automatically.
+This worker uses the approved public README only; it needs no ze server.
+It never executes repository code. Publishing an approved PR requires
+the operator's separate diff and digest approval. The voice adapter can
+report job status and the verified PR URL. It cannot merge or deploy.
+
+Use the existing login only on explicit operator approval. A versioned Mise
+GH binary may have a group-writable parent directory. The trusted broker
+refuses that path. An operator can copy the reviewed executable into a
+private directory (mode 0700) and verify that the bytes match, without
+changing the Mise installation or copying the token. The private
+executable is then supplied by absolute `--gh-path`.

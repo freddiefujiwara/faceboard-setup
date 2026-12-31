@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Standalone entry point for a fresh Ubuntu user. No Node or npm required.
 set -euo pipefail
-setup_version=0.1.13
+setup_version=0.1.14
 mise_version=2026.12.21
 node_version=24.24.0
 python_version=3.14.11
