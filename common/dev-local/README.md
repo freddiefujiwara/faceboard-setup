@@ -3,8 +3,9 @@
 This is independent of the synthetic fixture worker. It accepts only one
 operator-approved public README task, bound to one repo alias, exact
 repository, exact main SHA, exact task, and private state. It does not
-execute repository code or shell/model-supplied commands. No PR is
-created, no branch is pushed, no merge/deploy/release occurs. A verified
+execute repository code or shell/model-supplied commands. The socket
+worker never creates a PR or pushes a branch. No merge/deploy/release
+occurs. A verified
 artifact is reported as `awaiting_review` with a null PR URL. Use a
 separate operator review/approval before any publication.
 
@@ -77,3 +78,47 @@ privilege identity and OS-level disk/process quotas are recommended for
 real source fetch. No test makes live API/GitHub requests: local Git
 and synthetic model responses exercise actual proposal preparation;
 cross-repo adapter CI exercises real subprocesses and Unix socket.
+
+## Separate operator review and publication
+
+After the worker returns `awaiting_review`, an operator may independently
+re-fetch the exact approved public base and inspect the checked README
+diff. This is a separate read-only network review, not a model or socket tool:
+
+```sh
+faceboard-dev-local-worker review-diff JOB_UUID --state /private/local-state --approval /private/approval.json
+```
+
+Only after reviewing the exact proposal digest and obtaining explicit
+approval for branch push and PR creation, the operator can use the
+separate publication command. Select exactly one credential mode:
+
+```sh
+faceboard-dev-local-worker publish JOB_UUID --state /private/local-state --approval /private/approval.json --approved-digest EXACT_SHA256 --use-existing-gh-auth --gh-path /usr/bin/gh
+# or replace the auth flags with --credential-directory /private/github-credential
+```
+
+The dedicated credential directory must be private mode 0700 with a
+mode-0600 `token` file. Existing gh authentication is opt-in only.
+There is no model access, shell command input, merge, release or deploy
+on this path. Publication independently reacquires the current exact
+base and validates the thin bundle, commit, README-only diff, proposal
+digest and actual remote branch/PR through the existing broker.
+
+Only after verified PR creation does the operator command atomically
+write a mode-0600 receipt in
+`/private/local-state/publications/JOB_UUID.json`. This binds the job,
+repo, base, commit, branch, approved proposal digest, bundle SHA-256,
+and exact verified GitHub PR URL with a canonical SHA-256
+`receiptDigest`. The checksum detects accidental corruption or
+modification of any field, including the URL. It is not a signature or
+protection against a malicious process already running as the same
+trusted UID; private owner/mode and the operator trust boundary remain
+required. The worker validates the receipt against the original private
+approval and artifact before showing read-only `published` status and
+the exact matching repository PR URL. Invalid receipts fail closed.
+The underlying job record remains `awaiting_review`; review metadata
+is unchanged. Status, cancel and repeated submit cannot publish, and
+repeat operator publication with an existing verified receipt returns
+it without another remote write or credential lookup. Publication is
+serialized by a separate private lock.

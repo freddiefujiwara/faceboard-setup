@@ -61,14 +61,26 @@ def request(args, path, input_data=None):
             if not exact(value, {"version", "ok", "capabilities", "mode"}) or value["mode"] != "local-readme" or value["capabilities"] != ["submit_dev_job", "job_status", "cancel_job"]:
                 raise ValueError
         else:
-            if not exact(value, {"version", "ok", "job"}) or not exact(value["job"], {"jobId", "repoAlias", "status", "summary", "prUrl"}):
+            if not exact(value, {"version", "ok", "job"}) or type(value["job"]) is not dict:
                 raise ValueError
             job = value["job"]
+            keys = {"jobId", "repoAlias", "status", "summary", "prUrl"}
+            published = job.get("status") == "published"
+            if not exact(job, keys | ({"repository"} if published else set())):
+                raise ValueError
             summaries = {"queued":"Approved README trial accepted.","running":"Approved README trial accepted.",
                          "awaiting_review":"README proposal verified; awaiting operator review. No GitHub write.",
+                         "published":"Approved README pull request created and verified.",
                          "failed":"README trial failed.","cancelled":"README trial cancelled.",
                          "timed_out":"README trial time limit exceeded.","interrupted":"Worker restarted before completion."}
-            if not is_id(job["jobId"]) or not isinstance(job["repoAlias"], str) or not ALIAS.fullmatch(job["repoAlias"]) or job["status"] not in {"queued", "running", "awaiting_review", "failed", "cancelled", "timed_out", "interrupted"} or job["summary"] != summaries.get(job["status"]) or job["prUrl"] is not None:
+            if not is_id(job["jobId"]) or not isinstance(job["repoAlias"], str) or not ALIAS.fullmatch(job["repoAlias"]) or job["status"] not in summaries or job["summary"] != summaries[job["status"]]:
+                raise ValueError
+            if published:
+                repo=job["repository"]; url=job["prUrl"]
+                if (not isinstance(repo,str) or not re.fullmatch(r"freddiefujiwara/[A-Za-z0-9][A-Za-z0-9_.-]{0,79}",repo) or
+                        not isinstance(url,str) or not re.fullmatch(r"https://github\.com/"+re.escape(repo)+r"/pull/[1-9][0-9]{0,17}",url)):
+                    raise ValueError
+            elif job["prUrl"] is not None:
                 raise ValueError
             if args == ["submit"] and job["repoAlias"] != body["repoAlias"]:
                 raise ValueError

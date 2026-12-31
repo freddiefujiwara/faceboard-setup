@@ -1,6 +1,8 @@
 #!/usr/bin/python3 -I
-"""Operator-approved local README preparation worker; never publishes or executes repo code."""
+"""Socket worker prepares README proposals only. Separate explicit operator CLI can publish an approved PR; never executes repository code."""
 import argparse
+import fcntl
+import hmac
 import hashlib
 import json
 import os
@@ -19,7 +21,7 @@ sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[1]
 for module in ("dev-jobs", "dev-trial", "dev-model"):
     sys.path.insert(0, str(ROOT/module))
-from worker import Jobs, ALIAS, is_id, safe_directory, serve, read_private
+from worker import Jobs, ALIAS, is_id, safe_directory, serve, read_private, rejected
 from trial import approve, prepare_trial
 from run_trial import private_read
 from model_loop import GeminiTransport
@@ -29,6 +31,7 @@ MODE = "local-readme"
 SOCKET = "faceboard-dev-local-jobs.sock"
 ACCEPTED = "Approved README trial accepted."
 AWAITING = "README proposal verified; awaiting operator review. No GitHub write."
+PUBLISHED = "Approved README pull request created and verified."
 TERMINAL = {"awaiting_review","failed","cancelled","timed_out","interrupted"}
 SUMMARIES = {"queued": ACCEPTED, "running": ACCEPTED, "awaiting_review": AWAITING,
              "failed": "README trial failed.", "cancelled": "README trial cancelled.",
@@ -143,6 +146,23 @@ class LocalJobs(Jobs):
         self.prepare=prepare
         super().__init__(state,approved,timeout=timeout,mode=MODE,terminal=TERMINAL,max_jobs=1,accepted_summary=ACCEPTED)
         self.reconcile()
+
+    def dispatch(self,request):
+        response=super().dispatch(request)
+        if response.get("ok") is not True or "job" not in response:
+            return response
+        job=response["job"]
+        if job["status"]!="awaiting_review":
+            return response
+        try:
+            receipt=read_receipt(self.state,self.approval,job["jobId"],lambda:self.artifact(job["jobId"]))
+            if receipt is None:
+                return response
+            return {"version":1,"ok":True,"job":{**job,"status":"published","summary":PUBLISHED,
+                       "prUrl":receipt["prUrl"],"repository":receipt["repository"]}}
+        except Exception:
+            # A damaged receipt is never treated as published or retried.
+            return rejected("invalid")
 
     def artifact(self,job,result=None):
         if not is_id(job):
@@ -262,18 +282,157 @@ def operator_review(state,approval,job):
     return result
 
 
+def canonical_pr_url(repo,url):
+    if (not isinstance(repo,str) or not re.fullmatch(r"freddiefujiwara/[A-Za-z0-9][A-Za-z0-9_.-]{0,79}",repo) or
+            not isinstance(url,str) or not re.fullmatch(r"https://github\.com/"+re.escape(repo)+r"/pull/[1-9][0-9]{0,17}",url)):
+        raise ValueError("invalid PR URL")
+    return url
+
+
+def receipt_for(approval,job,result,url):
+    p=result["proposal"]
+    value={"version":1,"jobId":job,"repository":approval["repo"],"baseSha":approval["baseSha"],
+           "commitSha":p["commitSha"],"head":p["head"],"proposalDigest":p["digest"],
+           "bundleSha256":result["bundleSha256"],"prUrl":canonical_pr_url(approval["repo"],url)}
+    return {**value,"receiptDigest":hashlib.sha256(canonical(value)).hexdigest()}
+
+
+def read_receipt(state,approval,job,result_loader):
+    if not is_id(job):
+        raise ValueError("invalid job")
+    directory=state/"publications"
+    if not os.path.lexists(directory):
+        return None
+    safe_directory(directory)
+    path=directory/(job+".json")
+    if not os.path.lexists(path):
+        return None
+    receipt=json.loads(private_read(path,8192))
+    if type(receipt) is not dict or type(receipt.get("version")) is not int:
+        raise ValueError("invalid receipt")
+    result=result_loader()
+    expected=receipt_for(approval,job,result,receipt.get("prUrl"))
+    if canonical(receipt)!=canonical(expected):
+        raise ValueError("invalid receipt")
+    return receipt
+
+
+def scratch_bundle(state,job,result):
+    folder=safe_directory(safe_directory(state/"local-artifacts")/job)
+    data=private_read(folder/(job+".bundle"),1048576)
+    if not hmac.compare_digest(hashlib.sha256(data).hexdigest(),result["bundleSha256"]):
+        raise ValueError("bundle changed")
+    return data
+
+
+def operator_review_diff(state,approval,job,*,review=None):
+    """Explicit independent read-only public base fetch and diff check."""
+    if review is None:
+        from publish_trial import review_trial
+        review=review_trial
+    result=operator_review(state,approval,job)
+    data=scratch_bundle(state,job,result)
+    with tempfile.TemporaryDirectory(prefix="faceboard-review-diff-") as folder:
+        scratch=Path(folder)
+        secure_write(scratch/(job+".bundle"),data)
+        return review(scratch,trial_approval(approval,job),result)
+
+
+def operator_publish(state,approval,job,digest,*,use_existing_gh_auth=False,credential_directory=None,gh_path=None,publish=None):
+    """Explicit local operator only. Validate exact digest, lock and persist receipt."""
+    if type(use_existing_gh_auth) is not bool or use_existing_gh_auth == (credential_directory is not None):
+        raise ValueError("select explicit credential mode")
+    if not isinstance(digest,str) or not re.fullmatch(r"[a-f0-9]{64}",digest):
+        raise ValueError("approval required")
+    if gh_path is not None and not gh_path.is_absolute():
+        raise ValueError("absolute gh path required")
+    result=operator_review(state,approval,job)
+    if not hmac.compare_digest(digest,result["proposal"]["digest"]):
+        raise ValueError("approval required")
+    directory=state/"publications"
+    directory.mkdir(mode=0o700,exist_ok=True)
+    safe_directory(directory)
+    lock_fd=os.open(state/".publication.lock",os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW|os.O_NONBLOCK,0o600)
+    try:
+        info=os.fstat(lock_fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid!=os.getuid() or info.st_mode&0o077 or info.st_nlink!=1:
+            raise ValueError("unsafe lock")
+        fcntl.flock(lock_fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        # Re-read the exact durable artifact after acquiring the operator lock.
+        result=operator_review(state,approval,job)
+        if not hmac.compare_digest(digest,result["proposal"]["digest"]):
+            raise ValueError("approval required")
+        previous=read_receipt(state,approval,job,lambda:result)
+        if previous is not None:
+            return previous
+        data=scratch_bundle(state,job,result)
+        if publish is None:
+            from publish_trial import approved_publish
+            publish=approved_publish
+        with tempfile.TemporaryDirectory(prefix="faceboard-publish-") as folder:
+            scratch=Path(folder)
+            secure_write(scratch/(job+".bundle"),data)
+            if use_existing_gh_auth:
+                options={"use_existing_gh_auth":True,"gh_path":gh_path or Path("/usr/bin/gh")}
+            else:
+                credential_directory=safe_directory(credential_directory)
+                token=private_read(credential_directory/"token",512).decode("ascii").strip()
+                options={"token":token}
+                if gh_path is not None:
+                    options["gh_path"]=gh_path
+            reply=publish(scratch,trial_approval(approval,job),result,digest,**options)
+        if type(reply) is not dict or set(reply)!={"ok","prUrl"} or reply["ok"] is not True:
+            raise ValueError("publication unverified")
+        receipt=receipt_for(approval,job,result,reply["prUrl"])
+        # Recheck local marker/artifact before exposing publication status.
+        if canonical(operator_review(state,approval,job))!=canonical(result):
+            raise ValueError("artifact changed")
+        final=directory/(job+".json")
+        if os.path.lexists(final):
+            raise ValueError("receipt conflict")
+        fd,name=tempfile.mkstemp(prefix=".receipt-",dir=directory)
+        try:
+            with os.fdopen(fd,"wb") as f:
+                f.write(canonical(receipt)+b"\n");f.flush();os.fsync(f.fileno())
+            os.replace(name,final)
+            sync_dir(directory);sync_dir(state)
+        finally:
+            Path(name).unlink(missing_ok=True)
+        return receipt
+    finally:
+        os.close(lock_fd)
+
+
+
 def main(argv=None):
     argv=sys.argv[1:] if argv is None else argv
-    if argv and argv[0]=="review":
+    if argv and argv[0] in {"review","review-diff","publish"}:
+        command=argv[0]
         parser=argparse.ArgumentParser()
         parser.add_argument("job_id")
         parser.add_argument("--state",required=True,type=Path)
         parser.add_argument("--approval",required=True,type=Path)
+        if command=="publish":
+            parser.add_argument("--approved-digest",required=True)
+            credentials=parser.add_mutually_exclusive_group(required=True)
+            credentials.add_argument("--use-existing-gh-auth",action="store_true")
+            credentials.add_argument("--credential-directory",type=Path)
+            parser.add_argument("--gh-path",type=Path)
         args=parser.parse_args(argv[1:])
         try:
             if os.getuid()==0: raise ValueError("unprivileged required")
             approval=validate_approval(json.loads(private_read(args.approval,8192)))
-            print(json.dumps(operator_review(args.state,approval,args.job_id),separators=(",",":"),ensure_ascii=True))
+            if command=="review":
+                result=operator_review(args.state,approval,args.job_id)
+            elif command=="review-diff":
+                result=operator_review_diff(args.state,approval,args.job_id)
+            else:
+                result=operator_publish(args.state,approval,args.job_id,args.approved_digest,
+                                        use_existing_gh_auth=args.use_existing_gh_auth,
+                                        credential_directory=args.credential_directory,gh_path=args.gh_path)
+                result={"ok":True,"status":"published","repository":result["repository"],
+                        "jobId":result["jobId"],"prUrl":result["prUrl"]}
+            print(json.dumps(result,separators=(",",":"),ensure_ascii=True))
             return 0
         except Exception:
             print('{"ok":false,"code":"unavailable"}')

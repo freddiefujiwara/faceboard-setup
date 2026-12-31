@@ -38,7 +38,7 @@ export function fixturePipe(child,onEvent){
  const env={...process.env,HOME:home,XDG_RUNTIME_DIR:runtime,XDG_CONFIG_HOME:join(home,'.config')};
  const child=spawn(process.execPath,[controller],{env,stdio:['ignore','pipe','pipe']});
  let logs='';child.stdout.on('data',c=>logs+=c);child.stderr.on('data',()=>{});
- t.after(async()=>{if(child.exitCode===null){child.kill('SIGTERM');await once(child,'close');}await rm(home,{recursive:true,force:true});});
+ t.after(async()=>{if(child.exitCode===null&&child.signalCode===null){const closed=once(child,'close');child.kill('SIGTERM');await closed;}await rm(home,{recursive:true,force:true,maxRetries:10,retryDelay:100});});
  const run=async(...args)=>JSON.parse((await exec(helper,args,{env,timeout:10000})).stdout);
  let ready=false;
  for(let i=0;i<40&&!ready;i++){try{ready=(await run('discover')).readPublic;}catch{}await new Promise(r=>setTimeout(r,100));}
