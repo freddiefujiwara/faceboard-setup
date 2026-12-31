@@ -42,7 +42,13 @@ The optional dedicated capability socket implements the contract in
 common/capabilities/README.md. Only exact registered HTTPS pages may be
 read anonymously, after the current visible external tab is checked.
 Opening a registered login URL makes the resulting tab ineligible for
-public reading. In manual mode the capabilities are not offered.
+public reading. Normal mode offers only public reading from the approved URL explicitly
+opened through the external-open helper. It does not expose existing
+manual tabs or registered login URLs. The standard browser profile
+and new-window handling remain unchanged; an unavailable private pipe
+disables public reading. Close, navigation, lack of focus or unknown
+loader identity refuses the read. Physical Wayland focus remains to
+be verified on the device.
 
 ## Reviewed device upgrade
 

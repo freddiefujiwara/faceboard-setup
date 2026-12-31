@@ -51,6 +51,16 @@ via a registered login link. HTML is parsed in a disposable anonymous
 context with subresource requests blocked. Physical-device verification
 remains separate.
 
+Normal browser mode can read only an approved URL explicitly opened by
+the Faceboard external-open helper while the controller-owned browser
+is running. A private process-local debugging pipe checks only that
+tab’s main-frame URL, loader identity, visibility and focus in an isolated
+world. The actual text still comes from an anonymous public GET, not
+from the normal browser profile. Manual navigation, closing, unknown
+current tab, registered login link or unavailable pipe refuses reading.
+Registered login opening remains disabled in this mode. No debugging
+port, cookies, account state or browser DOM is exposed to the provider.
+
 ## Private configuration
 
 Create `~/.config/faceboard/capabilities.json` as the desktop user,

@@ -8,7 +8,7 @@ echo 'Install the reviewed Surface Chromium controller without restarting a serv
 [[ $(id -u) != 0 ]] || exit 2
 dest="$HOME/.local/bin/faceboard-chromium.mjs"
 [[ ! -L "$HOME/.local" && ! -L "$(dirname "$dest")" && ! -L "$dest" ]] || exit 2
-modules=("$HOME/.local/bin/target-close.mjs" "$HOME/.local/bin/public-text.mjs" "$HOME/.local/bin/capability-server.mjs")
+modules=("$HOME/.local/bin/target-close.mjs" "$HOME/.local/bin/public-text.mjs" "$HOME/.local/bin/capability-server.mjs" "$HOME/.local/bin/manual-public.mjs")
 for module in "${modules[@]}"; do
   [[ ! -L "$module" ]] || exit 2
   if [[ -e "$module" ]]; then
@@ -20,7 +20,7 @@ if [[ -e "$dest" ]] && ! cmp -s "$root/faceboard-chromium.mjs" "$dest"; then
   [[ -f "$dest" && -O "$dest" ]] || exit 2
   hash=$(sha256sum "$dest" | cut -d' ' -f1)
   case "$hash" in
-    4830ea48317a15b1d00b8a480b16d72b2424cd994bfbde84b77cc69418b22f47|bf5f7b1efd37b5af9297713e3b5a9c84ba47f4f836b3071575fc1ca576fd94a4) ;;
+    4830ea48317a15b1d00b8a480b16d72b2424cd994bfbde84b77cc69418b22f47|bf5f7b1efd37b5af9297713e3b5a9c84ba47f4f836b3071575fc1ca576fd94a4|5f1ce796d647b66d14549892f9695ece03f53189160b5483b49a6a3e09948c56) ;;
     *) echo 'Unreviewed controller unchanged.' >&2; exit 2;;
   esac
   backups="$HOME/.local/share/faceboard-controller-backup"

@@ -1,0 +1,56 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,mkdir,readFile,writeFile,copyFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {spawn,execFile} from 'node:child_process';
+import {once} from 'node:events';
+import {promisify} from 'node:util';
+const exec=promisify(execFile);
+const src=new URL('../devices/surface-go2/pending/chromium-controller/',import.meta.url);
+const helper=new URL('../common/capabilities/faceboard-capability',import.meta.url).pathname;
+test('normal-mode controller CLI and helper through actual browser and Unix sockets',{timeout:90000},async t=>{
+ const home=await mkdtemp(join(tmpdir(),'faceboard-manual-entry-')),runtime=join(home,'run'),config=join(home,'.config','faceboard');
+ await mkdir(runtime,{mode:0o700});await mkdir(config,{recursive:true,mode:0o700});
+ await writeFile(join(config,'kiosk-mode.json'),'{"kiosk":false}');
+ await writeFile(join(config,'capabilities.json'),'{"version":1,"publicPages":["https://example.com/"],"tools":{"Secret":{"url":"https://example.com/?token=FIXTURE"}}}',{mode:0o600});
+ const chromium=process.env.CHROMIUM_PATH;assert.ok(chromium);
+ const controller=join(home,'controller.mjs');
+ let text=await readFile(new URL('faceboard-chromium.mjs',src),'utf8');
+ // Only portability and deterministic network fixtures in a private test copy.
+ text=text.replaceAll("'/snap/bin/chromium'",JSON.stringify(chromium)).replaceAll("'--ozone-platform=wayland'","'--no-sandbox','--disable-dev-shm-usage','--no-proxy-server','--host-resolver-rules=MAP example.com ~NOTFOUND'").replace("manualPublic,browserPipe }","manualPublic,fixturePipe as browserPipe }").replace("'./manual-public.mjs'","'./manual-fixtures.mjs'");
+ await writeFile(controller,text);
+ for(const module of ['target-close.mjs','public-text.mjs','manual-public.mjs'])await copyFile(new URL(module,src),join(home,module));
+ const capability=(await readFile(new URL('capability-server.mjs',src),'utf8')).replace('read=readAnonymousText','read=args=>readAnonymousText({...args,fetch:async()=>({mime:"text/html",text:"<main><h1>Public fixture</h1></main>"})})');
+ await writeFile(join(home,'capability-server.mjs'),capability);
+ await writeFile(join(home,'manual-fixtures.mjs'),`
+import {browserPipe} from './manual-public.mjs';
+export {manualPublic} from './manual-public.mjs';
+export function fixturePipe(child,onEvent){
+ const raw=browserPipe(child,m=>{onEvent(m);if(m.method==='Fetch.requestPaused')void raw('Fetch.fulfillRequest',{requestId:m.params.requestId,responseCode:200,responseHeaders:[{name:'Content-Type',value:'text/html'}],body:Buffer.from('<h1>Private browser fixture</h1>').toString('base64')},m.sessionId);});
+ return async(method,params={},sessionId)=>{
+  if(method!=='Target.createTarget'||!params.url?.startsWith('https://example.com'))return raw(method,params,sessionId);
+  const result=await raw(method,{...params,url:'about:blank'});const {sessionId:sid}=await raw('Target.attachToTarget',{targetId:result.targetId,flatten:true});
+  await raw('Fetch.enable',{patterns:[{urlPattern:'*'}]},sid);await raw('Page.navigate',{url:params.url},sid);return result;
+ };
+}
+`);
+ const env={...process.env,HOME:home,XDG_RUNTIME_DIR:runtime,XDG_CONFIG_HOME:join(home,'.config')};
+ const child=spawn(process.execPath,[controller],{env,stdio:['ignore','pipe','pipe']});
+ let logs='';child.stdout.on('data',c=>logs+=c);child.stderr.on('data',()=>{});
+ t.after(async()=>{if(child.exitCode===null){child.kill('SIGTERM');await once(child,'close');}await rm(home,{recursive:true,force:true});});
+ const run=async(...args)=>JSON.parse((await exec(helper,args,{env,timeout:10000})).stdout);
+ let ready=false;
+ for(let i=0;i<40&&!ready;i++){try{ready=(await run('discover')).readPublic;}catch{}await new Promise(r=>setTimeout(r,100));}
+ assert.equal(ready,true,logs);
+ assert.equal((await run('discover')).openRegistered,false);
+ await assert.rejects(run('read-public'));
+ await exec(process.execPath,[controller,'open','https://example.com/'],{env,timeout:20000});
+ assert.deepEqual(await run('read-public'),{ok:true,text:'Public fixture'});
+ child.kill('SIGUSR2');await new Promise(r=>setTimeout(r,500));await assert.rejects(run('read-public'));
+ await exec(process.execPath,[controller,'open','https://example.com/'],{env,timeout:20000});
+ assert.deepEqual(await run('read-public'),{ok:true,text:'Public fixture'});
+ await exec(process.execPath,[controller,'open','https://example.com/?token=FIXTURE'],{env,timeout:20000});
+ await assert.rejects(run('read-public'));
+ assert.ok(!logs.includes('FIXTURE'));
+});
