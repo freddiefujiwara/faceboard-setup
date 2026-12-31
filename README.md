@@ -22,7 +22,7 @@ Start once from a fresh Ubuntu user account with an internet connection.
 Download the release installer and run it:
 
 ```sh
-curl -fsSL -o faceboard-install.sh https://raw.githubusercontent.com/freddiefujiwara/faceboard-setup/v0.1.8/install.sh
+curl -fsSL -o faceboard-install.sh https://raw.githubusercontent.com/freddiefujiwara/faceboard-setup/v0.1.9/install.sh
 bash faceboard-install.sh --apply
 ```
 
@@ -184,18 +184,33 @@ by the default setup. A real-device test is still required.
 
 ## Optional Gemini Live voice
 
-Keep the existing Muse service. Install the separately packaged
-`faceboard-gemini` adapter in the user's voice npm directory.
-On the desktop install `pulseaudio-utils` if `parec` and `pacat` are
-missing. This only adds the optional voice service:
+Keep the existing Muse service. The separately packaged
+`faceboard-gemini` 0.1.1 adapter is pinned to Faceboard v1.0.14.
+Use Node.js 24 from mise. On the desktop install `pulseaudio-utils`
+if `parec` and `pacat` are missing.
 
 ```sh
-npm install --prefix ~/.local/share/faceboard-voice /path/to/faceboard-gemini-0.1.0.tgz
+git clone --depth 1 --branch v1.0.14 https://github.com/freddiefujiwara/faceboard.git faceboard-voice-source
+cd faceboard-voice-source
+test "$(git rev-parse HEAD)" = ed1d206240d32828893062f606f0ba8f34a560d4
+cd providers/gemini
+npm ci --ignore-scripts
+npm test
+npm pack
+npm install --prefix ~/.local/share/faceboard-voice --ignore-scripts ./faceboard-gemini-0.1.1.tgz
 faceboard-setup voice --apply
 ```
+
+The exact reviewed source commit is recorded in `common/versions.env`.
+The release tag must point to that commit. This only installs the
+optional voice service and does not start a call.
 
 Install a Faceboard build with the voice settings screen and this
 setup helper. Open Faceboard settings, choose Gemini Live, paste your
 API key, and save. To switch back, choose Muse and save.
 The script does not change your Muse pairing or start Gemini.
 Only one voice service runs at a time.
+On Surface, Gemini can search Google and open a requested website using
+the existing browser helper. Search needs a supported Google account
+and quota. Set FACEBOARD_GEMINI_SEARCH=0 in the voice service environment
+to disable search without disabling the local Faceboard tools.
