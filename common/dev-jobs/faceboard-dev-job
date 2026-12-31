@@ -6,7 +6,18 @@ import socket
 import stat
 import sys
 from pathlib import Path
-from worker import LIMIT, ALIAS, is_id, exact
+import re
+
+LIMIT = 8192
+UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", re.ASCII)
+ALIAS = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,47}", re.ASCII)
+
+def exact(value, keys):
+    return type(value) is dict and set(value) == set(keys)
+
+def is_id(value):
+    return isinstance(value, str) and UUID.fullmatch(value) is not None
+
 
 
 def request(args, path, input_data=None):
