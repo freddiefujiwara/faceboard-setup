@@ -120,5 +120,19 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(data["admin"][-1]["name"],"Muse SDK")
             npm.assert_called_once_with("faceboard")
 
+
+    def test_voice_package_uses_separate_prefix_and_fixed_registry(self):
+        with tempfile.TemporaryDirectory() as td, patch.object(inv.Path,'home',return_value=Path(td)):
+            package=Path(td)/'.local/share/faceboard-voice/node_modules/faceboard-gemini'
+            package.mkdir(parents=True)
+            (package/'package.json').write_text('{"name":"faceboard-gemini","version":"0.1.3"}')
+            self.assertEqual(inv.installed_package('faceboard-gemini',Path('/unrelated')),'0.1.3')
+            self.assertNotIn('faceboard-gemini',inv.PACKAGES)
+            response=MagicMock()
+            response.__enter__.return_value.read.return_value=b'{"name":"faceboard-gemini","version":"0.1.4"}'
+            with patch.object(inv.urllib.request,'urlopen',return_value=response) as fetch:
+                self.assertEqual(inv.npm_latest('faceboard-gemini'),'0.1.4')
+                self.assertEqual(fetch.call_args.args[0].full_url,'https://registry.npmjs.org/faceboard-gemini/latest')
+
 if __name__=="__main__":
     unittest.main()

@@ -17,9 +17,14 @@ import update_inventory as inventory
 
 STABLE = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)\Z")
 PACKAGES = inventory.PACKAGES
+VOICE_PACKAGE = inventory.VOICE_PACKAGE
+VOICE_UNIT = 'faceboard-gemini.service'
+MUSE_UNIT = 'faceboard-muse.service'
 UNIT = "faceboard.service"
 JOB = "faceboard-update"
 HOME = Path.home()
+VOICE = HOME / '.local/share/faceboard-voice'
+VOICE_KEY = HOME / '.config/faceboard/gemini-key.json'
 APP = HOME / ".local/share/faceboard-app/app"
 STATE = HOME / ".local/state/faceboard/update.json"
 LOCK = STATE.with_suffix(".lock")
@@ -116,6 +121,46 @@ def installed():
     return versions
 
 
+def voice_installed():
+    if not VOICE.is_dir() or not no_links(VOICE) or not no_links(VOICE / 'package.json'):
+        raise ValueError("Unmanaged voice installation")
+    data = json.loads((VOICE / 'package.json').read_text())
+    deps = data.get('dependencies')
+    if not isinstance(deps, dict) or set(deps) != {VOICE_PACKAGE} or data.get('scripts') or data.get('devDependencies') or data.get('workspaces'):
+        raise ValueError("Unmanaged voice dependencies")
+    metadata = VOICE / 'node_modules' / VOICE_PACKAGE / 'package.json'
+    if not no_links(metadata) or not metadata.is_file() or metadata.stat().st_uid != os.getuid():
+        raise ValueError('Unmanaged voice package metadata')
+    version = inventory.metadata(metadata, VOICE_PACKAGE)
+    if numeric(version) is None:
+        raise ValueError("Voice package unavailable")
+    return version
+
+
+def voice_ready():
+    # Do not read the key, change selection, or restart either voice service.
+    if os.environ.get('XDG_CONFIG_HOME', str(HOME / '.config')) != str(HOME / '.config'):
+        return False
+    try:
+        voice_installed()
+        def prop(unit, name):
+            return command(['systemctl', '--user', 'show', unit, '-p', name, '--value'], timeout=3)
+        unit = command(['systemctl', '--user', 'cat', VOICE_UNIT], timeout=3)
+        effective = []
+        for line in unit.splitlines():
+            if line.startswith('ExecStart='):
+                arg = line.removeprefix('ExecStart=')
+                if not arg: effective.clear()
+                else: effective.append(arg)
+        expected = '%h/.local/bin/mise exec -- node %h/.local/share/faceboard-voice/node_modules/faceboard-gemini/bin/faceboard-gemini.js'
+        return (effective == [expected] and prop(VOICE_UNIT, 'LoadState') == 'loaded'
+                and prop(VOICE_UNIT, 'ActiveState') == 'inactive'
+                and prop(VOICE_UNIT, 'UnitFileState') == 'disabled'
+                and prop(MUSE_UNIT, 'ActiveState') == 'active')
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+        return False
+
+
 def available(rows):
     try:
         versions = installed() if supported() else {}
@@ -123,6 +168,14 @@ def available(rows):
         return []
     result = [r["name"] for r in rows if r["name"] in versions and
               versions[r["name"]] == r["current"] and newer(r["current"], r["candidate"])]
+    if versions and any(r['name'] == VOICE_PACKAGE for r in rows):
+        try:
+            current = voice_installed()
+            result.extend(VOICE_PACKAGE for r in rows if r['name'] == VOICE_PACKAGE
+                          and r['current'] == current and newer(current, r['candidate'])
+                          and voice_ready() and idle_call())
+        except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+            pass
     if versions:
         try:
             old, _ = node_command()
@@ -301,10 +354,38 @@ def stage_install(stage, versions, node, mise=None):
             timeout=15, cwd=stage)
 
 
+def stage_voice(stage, version, node, mise=None):
+    mise = mise or MISE
+    command([mise, 'exec', 'node@' + node, '--', 'npm', 'install', '--prefix', stage,
+             '--save-exact', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund',
+             '--registry=https://registry.npmjs.org', VOICE_PACKAGE + '@' + version], timeout=240, cwd=stage)
+    package = stage / 'node_modules' / VOICE_PACKAGE
+    if inventory.metadata(package / 'package.json', VOICE_PACKAGE) != version:
+        raise ValueError('Voice version verification failed')
+    exe = package / 'bin/faceboard-gemini.js'
+    if not exe.is_file() or not os.access(exe, os.X_OK):
+        raise ValueError('Missing voice entry point')
+    command([mise, 'exec', 'node@' + node, '--', 'node', '--check', exe], timeout=15, cwd=stage)
+
+
 def update(checked):
+    if VOICE_PACKAGE in checked:
+        import voice_provider
+        with voice_provider.provider_lock(VOICE_KEY):
+            return update_locked(checked)
+    return update_locked(checked)
+
+
+def update_locked(checked):
     if not supported() or not active() or not idle_call():
         raise ValueError("Managed idle Faceboard is required")
     current = installed()
+    voice_change = VOICE_PACKAGE in checked
+    voice_current = None
+    if voice_change:
+        voice_current = voice_installed()
+        if not voice_ready() or not newer(voice_current, checked[VOICE_PACKAGE]) or inventory.npm_latest(VOICE_PACKAGE) != checked[VOICE_PACKAGE]:
+            raise ValueError('Select Muse before the voice package update')
     targets = dict(current)
     node = running_node()
     target_node = checked.get(NODE_NAME, node)
@@ -332,18 +413,23 @@ def update(checked):
         old_override = NODE_OVERRIDE.read_text() if NODE_OVERRIDE.exists() else None
     # Apply only exact candidates visible at the user's last check.
     for name, candidate in checked.items():
-        if name in (NODE_NAME, MISE_NAME, PYTHON_NAME):
+        if name in (NODE_NAME, MISE_NAME, PYTHON_NAME, VOICE_PACKAGE):
             continue
         if name not in current or not newer(current[name], candidate) or inventory.npm_latest(name) != candidate:
             raise ValueError("Candidate changed")
         targets[name] = candidate
     npm_change = targets != current
-    if not npm_change and not node_change and not mise_change and not python_change:
+    restart_needed = npm_change or node_change or mise_change or python_change
+    if not restart_needed and not voice_change:
         return
     stage = Path(tempfile.mkdtemp(prefix=".update-", dir=APP.parent)) if npm_change else None
+    voice_stage = None
     swapped = False
+    voice_swapped = False
     override_written = False
     try:
+        if voice_change:
+            voice_stage = Path(tempfile.mkdtemp(prefix='.voice-update-', dir=VOICE.parent))
         if mise_change:
             mise_stage = Path(tempfile.mkdtemp(prefix=".faceboard-mise-", dir=MISE.parent)) / "mise"
             shutil.copy2(MISE, mise_stage)
@@ -363,6 +449,10 @@ def update(checked):
                 stage_install(stage, targets, target_node, mise_stage)
             else:
                 stage_install(stage, targets, target_node)
+        if voice_stage is not None:
+            stage_voice(voice_stage, checked[VOICE_PACKAGE], target_node, mise_stage or MISE)
+        if voice_change and (voice_installed() != voice_current or not voice_ready()):
+            raise ValueError('Voice package or provider changed')
         if installed() != current or not idle_call():
             raise ValueError("Faceboard changed or call started")
         if python_change and python_config() != (python, python_raw, python_span):
@@ -376,6 +466,9 @@ def update(checked):
             if stage is not None:
                 exchange(APP, stage)
                 swapped = True
+            if voice_stage is not None:
+                exchange(VOICE, voice_stage)
+                voice_swapped = True
             if python_change:
                 atomic_text(PYTHON_CONFIG,python_text(python,python_raw,python_span,target_python))
                 python_written = True
@@ -386,7 +479,10 @@ def update(checked):
                 atomic_text(NODE_OVERRIDE, "[Service]\nExecStart=\nExecStart=" + new_start + "\n")
                 override_written = True
                 command(["systemctl", "--user", "daemon-reload"])
-            command(["systemctl", "--user", "restart", UNIT], timeout=35)
+            if restart_needed:
+                command(["systemctl", "--user", "restart", UNIT], timeout=35)
+            if voice_change and (voice_installed() != checked[VOICE_PACKAGE] or not voice_ready()):
+                raise RuntimeError('Voice update verification failed')
             if not healthy() or (node_change and running_node() != target_node):
                 raise RuntimeError("Health check failed")
         except Exception:
@@ -397,6 +493,9 @@ def update(checked):
                     NODE_OVERRIDE.unlink()
                 else:
                     atomic_text(NODE_OVERRIDE, old_override)
+            if voice_swapped:
+                exchange(VOICE, voice_stage)
+                voice_swapped = False
             if swapped:
                 exchange(APP, stage)
                 swapped = False
@@ -405,22 +504,28 @@ def update(checked):
                 mise_swapped = False
             if override_written:
                 command(["systemctl", "--user", "daemon-reload"])
-            command(["systemctl", "--user", "restart", UNIT], timeout=35)
+            if restart_needed:
+                command(["systemctl", "--user", "restart", UNIT], timeout=35)
             if not healthy():
                 raise RuntimeError("Rollback health check failed")
             raise
         if stage is not None:
             backup = APP.parent / ("previous-" + stage.name.removeprefix(".update-"))
             os.rename(stage, backup)
+        if voice_stage is not None:
+            backup = VOICE.parent / ('previous-voice-' + voice_stage.name.removeprefix('.voice-update-'))
+            os.rename(voice_stage, backup)
     finally:
         if stage is not None and not swapped and stage.exists():
             shutil.rmtree(stage)
+        if voice_stage is not None and not voice_swapped and voice_stage.exists():
+            shutil.rmtree(voice_stage)
         if mise_stage is not None and not mise_swapped:
             shutil.rmtree(mise_stage.parent)
 
 
 def validate_plan(checked):
-    if (not isinstance(checked, dict) or not checked or set(checked) - (set(PACKAGES) | {NODE_NAME, MISE_NAME, PYTHON_NAME}) or
+    if (not isinstance(checked, dict) or not checked or set(checked) - (set(PACKAGES) | {NODE_NAME, MISE_NAME, PYTHON_NAME, VOICE_PACKAGE}) or
             any(numeric(v) is None for v in checked.values())):
         raise ValueError("Invalid update plan")
     return checked
@@ -447,6 +552,10 @@ def queue(plan):
     if not supported() or not active() or not idle_call():
         raise ValueError("Update unavailable")
     current = installed()
+    if VOICE_PACKAGE in plan:
+        if not voice_ready():
+            raise ValueError('Select Muse before the voice package update')
+        current[VOICE_PACKAGE] = voice_installed()
     if NODE_NAME in plan:
         current[NODE_NAME] = node_command()[0]
     if MISE_NAME in plan:

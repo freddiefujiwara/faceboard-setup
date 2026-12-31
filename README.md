@@ -236,3 +236,14 @@ capabilities are ready. Configure the exact public URLs and named login
 tools locally as described in the [capability guide](common/capabilities/README.md).
 The private URLs and credentials must never be added to this repository.
 Drive is off by default; consent and token refresh are not yet provided.
+
+## Managed voice updates
+
+The independent Gemini package lives in its own voice directory, not
+the display application. The update screen can show its published
+version. Update it only when Muse is selected, Gemini is stopped and
+disabled, and no call is active. The worker never selects a different
+provider. It stages the exact version, checks the entry point, exchanges
+the separate voice package directory, and keeps the prior directory
+for rollback. The private key and service files remain unchanged. The
+Faceboard core must support the managed Gemini package and blocked-reason UI.
