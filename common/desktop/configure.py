@@ -55,7 +55,33 @@ systemctl --user import-environment FACEBOARD_LABWC_PID
 systemctl --user restart --no-block faceboard-session-watch.service
 """
     shutdown = """#!/bin/sh
-systemctl --user stop --no-block faceboard-session-watch.service faceboard-kiosk.service faceboard-normal-browser.service faceboard-desktop-taskbar.service
+systemctl --user stop --no-block faceboard-session-watch.service faceboard-kiosk.service faceboard-normal-browser.service faceboard-desktop-taskbar.service faceboard-ime.service
+"""
+    # Fcitx5 must start inside the Labwc session: a D-Bus-activated copy
+    # without WAYLAND_DISPLAY cannot serve Wayland text-input and blocks
+    # this unit by owning org.fcitx.Fcitx5 first. The user D-Bus service
+    # file below routes activation to this unit, session-watch starts it
+    # after autostart imported WAYLAND_DISPLAY, and ExecStartPre removes
+    # any stale copy that still raced ahead (Restart retries until the
+    # D-Bus name is released). No [Install] section: never start it from
+    # default.target before the compositor exists.
+    ime_unit = """[Unit]
+Description=Faceboard Japanese input
+After=faceboard.service
+Wants=faceboard.service
+
+[Service]
+Type=simple
+ExecStartPre=-/usr/bin/pkill -x fcitx5
+ExecStartPre=/bin/sh -c 'test -S "$XDG_RUNTIME_DIR/${WAYLAND_DISPLAY:-wayland-0}"'
+ExecStart=/usr/bin/fcitx5
+Restart=on-failure
+RestartSec=3
+"""
+    ime_dbus = """[D-BUS Service]
+Name=org.fcitx.Fcitx5
+Exec=/usr/bin/systemctl --user start faceboard-ime.service
+SystemdService=faceboard-ime.service
 """
     # Labwc Execute uses a shell command, not systemd specifiers.
     menu = f"""<?xml version="1.0"?>
@@ -91,6 +117,8 @@ systemctl --user stop --no-block faceboard-session-watch.service faceboard-kiosk
         PREFIX + "faceboard-kiosk.service": (user_unit("Faceboard browser mode", f"/usr/bin/python3 {helper} mode"), 0o600),
         PREFIX + "faceboard-normal-browser.service": (user_unit("Faceboard normal browser", f"/usr/bin/python3 {helper} normal"), 0o600),
         PREFIX + "faceboard-desktop-taskbar.service": (user_unit("Faceboard normal-mode taskbar", f"/usr/bin/python3 {taskbar}"), 0o600),
+        PREFIX + "faceboard-ime.service": (ime_unit, 0o600),
+        ".local/share/dbus-1/services/org.fcitx.Fcitx5.service": (ime_dbus, 0o600),
         ".config/labwc/autostart": (autostart, 0o700),
         ".config/labwc/shutdown": (shutdown, 0o700),
         ".config/labwc/menu.xml": (menu, 0o600),

@@ -57,6 +57,19 @@ class DesktopInstall(unittest.TestCase):
             self.assertIn("FACEBOARD_SETTINGS_KIOSK_READY=1", new_unit)
             self.assertIn("--display-mode-file", new_unit)
             self.assertNotIn("Requires=faceboard.service", (home / (cfg.PREFIX + "faceboard-kiosk.service")).read_text())
+            ime = (home / (cfg.PREFIX + "faceboard-ime.service")).read_text()
+            # No [Install]: starting from default.target races the
+            # compositor and D-Bus activation without WAYLAND_DISPLAY.
+            self.assertNotIn("[Install]", ime)
+            self.assertIn("ExecStartPre=-/usr/bin/pkill -x fcitx5", ime)
+            self.assertIn("ExecStart=/usr/bin/fcitx5", ime)
+            self.assertIn("Restart=on-failure", ime)
+            dbus = (home / ".local/share/dbus-1/services/org.fcitx.Fcitx5.service").read_text()
+            self.assertIn("SystemdService=faceboard-ime.service", dbus)
+            self.assertIn("faceboard-ime.service", (home / ".config/labwc/shutdown").read_text())
+            templates = ROOT / "devices/surface-go2/pending/japanese-osk"
+            self.assertEqual(ime, (templates / "faceboard-ime.service").read_text())
+            self.assertEqual(dbus, (templates / "org.fcitx.Fcitx5.service").read_text())
             with self.assertRaises(ValueError):
                 cfg.apply(home)
             self.assertEqual(cfg.rollback(home), [])
@@ -157,10 +170,13 @@ class BrowserMode(unittest.TestCase):
             with patch.object(browser.sys,"argv",["browser.py","mode"]), patch.dict(browser.os.environ,{"WAYLAND_DISPLAY":"wayland-0"}), patch.object(browser.subprocess,"run") as run, patch.object(browser.os,"execl"):
                 browser.main()
                 self.assertEqual(run.call_args.args[0][-1],"faceboard-normal-browser.service")
-            with patch.dict(watch.os.environ,{"WAYLAND_DISPLAY":"wayland-0","XDG_RUNTIME_DIR":directory}), patch.object(watch,"socket_identity",side_effect=[(1,2),(1,2),None]),patch.object(watch,"current_labwc",return_value=None),patch.object(watch.time,"sleep"),patch.object(watch.subprocess,"run") as run:
+            with patch.dict(watch.os.environ,{"WAYLAND_DISPLAY":"wayland-0","XDG_RUNTIME_DIR":directory}), patch.object(watch,"socket_identity",side_effect=[(1,2),(1,2),None]),patch.object(watch,"current_labwc",return_value=None),patch.object(watch,"ime_available",return_value=True),patch.object(watch.time,"sleep"),patch.object(watch.subprocess,"run") as run:
                 watch.main()
-                self.assertEqual(run.call_args_list[0].args[0][-2:],["faceboard-kiosk.service","faceboard-desktop-taskbar.service"])
-                self.assertEqual(run.call_args_list[-1].args[0][-3:],list(watch.UNITS))
+                self.assertEqual(run.call_args_list[0].args[0][-3:],["faceboard-kiosk.service","faceboard-desktop-taskbar.service","faceboard-ime.service"])
+                self.assertEqual(run.call_args_list[-1].args[0][-4:],list(watch.UNITS))
+            with patch.dict(watch.os.environ,{"WAYLAND_DISPLAY":"wayland-0","XDG_RUNTIME_DIR":directory}), patch.object(watch,"socket_identity",side_effect=[(1,2),None]),patch.object(watch,"current_labwc",return_value=None),patch.object(watch,"ime_available",return_value=False),patch.object(watch.time,"sleep"),patch.object(watch.subprocess,"run") as run:
+                watch.main()
+                self.assertNotIn("faceboard-ime.service", run.call_args_list[0].args[0])
 
 if __name__ == "__main__":
     unittest.main()
