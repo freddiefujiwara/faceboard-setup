@@ -10,6 +10,7 @@ const args = process.argv.slice(2);
 const help = `Usage: faceboard-setup bootstrap [--dry-run|--apply]
        faceboard-setup voice [--dry-run|--apply]
        faceboard-setup capabilities [--dry-run|--apply]
+       faceboard-setup dev-jobs [--dry-run|--apply]
        faceboard-setup desktop [--dry-run|--apply]
        faceboard-setup surface-go2 [--dry-run|--apply]
        faceboard-setup --list
@@ -31,7 +32,7 @@ function main() {
   if (args.length === 2 && args[0] === '--docs' && profiles.includes(args[1])) {
     console.log(readFileSync(join(root,'devices',args[1],'README.md'),'utf8')); return 0;
   }
-  if (['bootstrap','desktop','voice','capabilities'].includes(args[0]) && args.length <= 2 && (!args[1] || ['--dry-run','--apply'].includes(args[1]))) {
+  if (['bootstrap','desktop','voice','capabilities','dev-jobs'].includes(args[0]) && args.length <= 2 && (!args[1] || ['--dry-run','--apply'].includes(args[1]))) {
     if (process.platform !== 'linux') { console.error('Linux is required for device setup.'); return 2; }
     const result = spawnSync('bash', [join(root,'common',args[0] === 'bootstrap' ? 'bootstrap.sh' : args[0]+'/install.sh'),args[1] || '--dry-run'], {stdio:'inherit'});
     if (result.error) { console.error('Could not start bash.'); return 1; }

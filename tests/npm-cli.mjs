@@ -43,3 +43,16 @@ test('dry run is default; reviewed apply excludes pending features',()=>{
   assert.deepEqual(readdirSync(join(home,'.config')).sort(),['pipewire','systemd']);
  } finally {rmSync(home,{recursive:true,force:true});}
 });
+test('optional development fixture install copies fixed executables, no service',()=>{
+ const home=mkdtempSync(join(tmpdir(),'faceboard-dev-install-'));
+ try{
+  assert.match(run(home,'dev-jobs').stdout,/No service is started/);
+  assert.deepEqual(readdirSync(home),[]);
+  const first=run(home,'dev-jobs','--apply');
+  if(process.getuid()===0){assert.equal(first.status,2);return;}
+  assert.equal(first.status,0,first.stderr);
+  assert.deepEqual(readdirSync(join(home,'.local/bin')).sort(),['faceboard-dev-job','faceboard-dev-job-worker']);
+  assert.equal(run(home,'dev-jobs','--apply').status,0);
+  assert.deepEqual(readdirSync(home),['.local']);
+ }finally{rmSync(home,{recursive:true,force:true});}
+});

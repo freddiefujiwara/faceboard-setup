@@ -3,6 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 npm test
 python3 -B tests/capabilities-test.py
+python3 -B tests/dev-jobs-test.py
 bash tests/voice-package.sh
 bash tests/bootstrap.sh
 python3 -B tests/desktop-install-test.py
