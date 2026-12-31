@@ -18,7 +18,7 @@ for(let i=0;i<repeats;i++)test('real Chromium two-tab/banner test '+(i+1), {time
   const runtime=join(home,'runtime');await mkdir(runtime,{mode:0o700});
   const copy=join(home,'controller.mjs');
   // Only the test copy uses the test runner's installed Chromium.
-  const portable=text.replaceAll("'/snap/bin/chromium'",JSON.stringify(chromium)).replace("'--remote-debugging-pipe',","'--remote-debugging-pipe','--no-sandbox','--disable-dev-shm-usage',");
+  const portable=text.replaceAll("'/snap/bin/chromium'",JSON.stringify(chromium)).replaceAll("'--remote-debugging-pipe',","'--remote-debugging-pipe','--no-sandbox','--disable-dev-shm-usage',");
   await writeFile(copy,portable);
   for(const module of ['target-close.mjs','public-text.mjs','capability-server.mjs','manual-public.mjs'])await copyFile(new URL('../devices/surface-go2/pending/chromium-controller/'+module,import.meta.url),join(home,module));
   const fixture=createServer((req,res)=>{res.writeHead(200,{'Content-Type':'text/html'});res.end('<!doctype html><title>Faceboard fixture</title><body>Home</body>');});
