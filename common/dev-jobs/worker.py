@@ -16,6 +16,9 @@ import threading
 import time
 import uuid
 from pathlib import Path
+# Pipeline worker bundle is copied adjacent to its fixed modules.
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 LIMIT = 8192
 FIXTURE_TASK = "Append the approved fixture README line and verify it."
@@ -98,11 +101,18 @@ def fixture(workdir, cancel, deadline):
 
 
 class Jobs:
-    def __init__(self, state, approval, *, timeout=30, run=fixture):
+    def __init__(self, state, approval, *, timeout=30, run=fixture, pipeline=False):
         self.state = safe_directory(state, create=True)
         self.approval = approval
         self.timeout = timeout
         self.run = run
+        self.pipeline = pipeline
+        # Lazy import so legacy standalone installation remains functional.
+        if pipeline:
+            import pipeline_fixture
+            pipeline_fixture.setup_state(self.state, True)
+        elif os.path.lexists(self.state / ".pipeline-fixture") or os.path.lexists(self.state / "artifacts"):
+            raise ValueError("pipeline state requires opt-in")
         self.lock = threading.Lock()
         self.jobs = {}
         self.cancel = {}
@@ -124,6 +134,8 @@ class Jobs:
                 job["summary"] = "Worker restarted before completion."
                 self.save(job)
             self.jobs[job["jobId"]] = job
+        if pipeline:
+            pipeline_fixture.reconcile(self.state, self.jobs)
 
     def save(self, job):
         fd, name = tempfile.mkstemp(prefix=".state-", dir=self.state)
@@ -133,6 +145,11 @@ class Jobs:
                 f.flush()
                 os.fsync(f.fileno())
             os.replace(name, self.state / (job["jobId"] + ".json"))
+            fd = os.open(self.state, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
         finally:
             Path(name).unlink(missing_ok=True)
 
@@ -183,8 +200,12 @@ class Jobs:
         deadline = time.monotonic() + self.timeout
         status, summary = "failed", "Fixture failed."
         try:
-            with tempfile.TemporaryDirectory(prefix="fixture-", dir=self.state) as folder:
-                self.run(Path(folder), event, deadline)
+            if self.pipeline:
+                import pipeline_fixture
+                pipeline_fixture.run(self.state, task=self.approval["task"], job=job_id, cancel=event, deadline=deadline)
+            else:
+                with tempfile.TemporaryDirectory(prefix="fixture-", dir=self.state) as folder:
+                    self.run(Path(folder), event, deadline)
             status, summary = "succeeded", "Fixture README changed and verified; no GitHub request."
         except InterruptedError:
             status, summary = "cancelled", "Fixture cancelled."
@@ -197,6 +218,12 @@ class Jobs:
                 status, summary = "cancelled", "Fixture cancelled."
             elif time.monotonic() >= deadline:
                 status, summary = "timed_out", "Fixture time limit exceeded."
+            if self.pipeline and status != "succeeded":
+                try:
+                    import pipeline_fixture
+                    pipeline_fixture.remove_artifact(self.state, job_id)
+                except Exception:
+                    status, summary = "failed", "Fixture failed."
             job["status"], job["summary"] = status, summary
             self.save(job)
             self.active = None
@@ -243,10 +270,28 @@ def serve(socket_path, jobs):
 
 
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "review":
+        parser = argparse.ArgumentParser()
+        parser.add_argument("job_id")
+        parser.add_argument("--state", required=True, type=Path)
+        args = parser.parse_args(argv[1:])
+        try:
+            if os.getuid() == 0 or not is_id(args.job_id):
+                raise ValueError("not authorized")
+            import pipeline_fixture
+            state = safe_directory(args.state)
+            result = pipeline_fixture.review(state, args.job_id, read_private(state / (args.job_id + ".json")))
+            print(json.dumps(result, ensure_ascii=True, separators=(",", ":")))
+            return 0
+        except Exception:
+            print('{"ok":false,"code":"unavailable"}')
+            return 1
     parser = argparse.ArgumentParser()
     parser.add_argument("--socket", required=True, type=Path)
     parser.add_argument("--state", required=True, type=Path)
     parser.add_argument("--approval", required=True, type=Path)
+    parser.add_argument("--pipeline-fixture", action="store_true")
     args = parser.parse_args(argv)
     lock_fd = None
     try:
@@ -263,7 +308,7 @@ def main(argv=None):
         def stop(_signum, _frame):
             raise KeyboardInterrupt
         signal.signal(signal.SIGTERM, stop)
-        serve(args.socket, Jobs(args.state, load_approval(args.approval)))
+        serve(args.socket, Jobs(args.state, load_approval(args.approval), pipeline=args.pipeline_fixture))
     except KeyboardInterrupt:
         return 0
     except Exception:
