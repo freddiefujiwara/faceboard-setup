@@ -1,0 +1,21 @@
+name: Local README worker and Gemini adapter
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/checkout@v4
+        with:
+          repository: freddiefujiwara/faceboard-gemini
+          ref: 317bf81e179e8a5d2af1518b8b7c17ce78102d6d
+          path: gemini-local
+          persist-credentials: false
+      - run: GEMINI_LOCAL_MODULE="$PWD/gemini-local/dev-jobs.mjs" python3 -B tests/dev-local-worker-test.py -v

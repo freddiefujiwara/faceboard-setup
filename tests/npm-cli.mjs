@@ -73,3 +73,30 @@ test('optional pipeline install is separate and refuses changed modules',()=>{
   assert.equal(readFileSync(changed,'utf8'),'# changed by operator');
  }finally{rmSync(home,{recursive:true,force:true});}
 });
+test('optional local README worker install keeps old fixture commands and refuses conflicts',()=>{
+ const home=mkdtempSync(join(tmpdir(),'faceboard-local-install-'));
+ try {
+  assert.match(run(home,'--help').stdout,/faceboard-setup dev-local/);
+  assert.match(run(home,'dev-local').stdout,/No service is started/);
+  assert.equal(run(home,'dev-local','--apply','extra').status,2);
+  assert.deepEqual(readdirSync(home),[]);
+  const existing=run(home,'dev-jobs','--apply');
+  if(process.getuid()===0){assert.equal(run(home,'dev-local','--apply').status,2);return;}
+  assert.equal(existing.status,0,existing.stderr);
+  const oldPath=join(home,'.local/bin/faceboard-dev-job');
+  const old=readFileSync(oldPath);
+  const first=run(home,'dev-local','--apply');
+  assert.equal(first.status,0,first.stderr);
+  assert.deepEqual(readdirSync(join(home,'.local/bin')).sort(),[
+   'faceboard-dev-job','faceboard-dev-job-worker','faceboard-dev-local-job','faceboard-dev-local-worker'
+  ]);
+  assert.deepEqual(readFileSync(oldPath),old);
+  assert.equal(run(home,'dev-local','--apply').status,0);
+  assert.deepEqual(readdirSync(home),['.local']);
+  const bundle=join(home,'.local/share/faceboard-dev-local-v1');
+  const changed=join(bundle,'dev-trial/trial.py');
+  writeFileSync(changed,'# changed by operator');
+  assert.equal(run(home,'dev-local','--apply').status,2);
+  assert.equal(readFileSync(changed,'utf8'),'# changed by operator');
+ }finally{rmSync(home,{recursive:true,force:true});}
+});
