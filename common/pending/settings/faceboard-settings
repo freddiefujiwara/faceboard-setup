@@ -21,6 +21,9 @@ CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "fac
 KEYBOARD_CONFIG = CONFIG.with_name("keyboard-mode.json")
 BACKLIGHT = Path('/sys/class/backlight')
 KEYBOARD_MODES = ("code", "simple", "none")
+OS_THEMES = ("light", "dark")
+GNOME_INTERFACE = "org.gnome.desktop.interface"
+THEME_DIRS = (Path("/usr/share/themes"), Path.home() / ".themes")
 
 
 def run(args, timeout=6):
@@ -288,6 +291,70 @@ def set_brightness(percent):
     return round(current * 100 / maximum)
 
 
+def gsettings_get(key):
+    result = run(["gsettings", "get", GNOME_INTERFACE, key], timeout=3)
+    match = re.fullmatch(r"'([^']*)'", result.stdout.strip())
+    if result.returncode or not match:
+        raise RuntimeError("OS theme unavailable")
+    return match[1]
+
+
+def gsettings_set(key, value):
+    if run(["gsettings", "set", GNOME_INTERFACE, key, value], timeout=3).returncode:
+        raise RuntimeError("OS theme change failed")
+
+
+def os_theme_state():
+    # The OS theme is the GNOME color scheme (what the portal and Chromium
+    # report as prefers-color-scheme); the GTK theme follows it.
+    # "default" has no preference, so fall back to the GTK theme variant.
+    scheme = gsettings_get("color-scheme")
+    if scheme == "prefer-dark":
+        return "dark"
+    if scheme == "prefer-light":
+        return "light"
+    if scheme != "default":
+        raise RuntimeError("OS theme unavailable")
+    return "dark" if gsettings_get("gtk-theme").endswith("-dark") else "light"
+
+
+def read_os_theme():
+    try:
+        return os_theme_state()
+    except (OSError, RuntimeError, subprocess.SubprocessError):
+        return None
+
+
+def gtk_theme_for(theme, current):
+    if theme == "dark":
+        if current.endswith("-dark"):
+            return current
+        candidate = current + "-dark"
+        if any((directory / candidate).is_dir() for directory in THEME_DIRS):
+            return candidate
+        return "Yaru-dark"
+    return current[:-5] if current.endswith("-dark") else current
+
+
+def set_os_theme(theme):
+    previous_scheme = gsettings_get("color-scheme")
+    previous_gtk = gsettings_get("gtk-theme")
+    try:
+        gsettings_set("color-scheme", "prefer-dark" if theme == "dark" else "prefer-light")
+        gsettings_set("gtk-theme", gtk_theme_for(theme, previous_gtk))
+        if os_theme_state() != theme:
+            raise RuntimeError("OS theme change failed")
+    except Exception:
+        # Best-effort rollback; the original failure is what is reported.
+        for key, value in (("color-scheme", previous_scheme), ("gtk-theme", previous_gtk)):
+            try:
+                gsettings_set(key, value)
+            except Exception:
+                pass
+        raise
+    return theme
+
+
 def read_levels():
     values = {}
     try:
@@ -323,10 +390,15 @@ def status(caps, listing=None):
     active = next((item["ssid"] for item in listing if item["active"]), None)
     import update_apply
     levels = read_levels()
+    os_theme = read_os_theme()
     caps = {**caps, **{key: True for key in levels}}
+    if os_theme is not None:
+        caps["osTheme"] = True
     result = {"ok": True, "capabilities": caps, "network": active,
             **levels,
             "kiosk": read_mode() if caps["kiosk"] else None}
+    if os_theme is not None:
+        result["osTheme"] = os_theme
     if update_apply.supported():
         result["updateStatus"] = update_apply.status()
     if caps.get("keyboard"):
@@ -338,6 +410,11 @@ def handle(request):
     if not isinstance(request, dict):
         raise ValueError("invalid request")
     action = request.get("action")
+    if action == "osTheme":
+        theme = request.get("theme")
+        if theme not in OS_THEMES:
+            raise ValueError("invalid OS theme")
+        return {"ok": True, "osTheme": set_os_theme(theme)}
     if action in ("volume", "brightness"):
         percent = request.get("percent")
         minimum, maximum = (0, 200) if action == "volume" else (5, 100)
