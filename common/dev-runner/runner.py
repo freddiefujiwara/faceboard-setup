@@ -171,7 +171,7 @@ def bounded_process(command, task, *, timeout=TIME_LIMIT, output_limit=MAX_OUTPU
             stream.close()
 
 
-def run_fixture(state, *, task, job_id, adapter=None, cancel=lambda: False, execute=bounded_process):
+def run_fixture(state, *, task, job_id, adapter=None, cancel=lambda: False, execute=bounded_process, retain_bundle=False):
     """Fixed pipeline; execute substitution exists for tests only, not CLI/API."""
     if os.getuid() == 0:
         raise RunnerError("unprivileged_required")
@@ -221,8 +221,22 @@ def run_fixture(state, *, task, job_id, adapter=None, cancel=lambda: False, exec
         commit = git(checkout, home, "rev-parse", "HEAD").strip().decode("ascii")
         if not re.fullmatch(r"[0-9a-f]{40}", commit):
             raise RunnerError("invalid_commit")
-        return {"status": "succeeded", "summary": "Local fixture Git branch committed and verified; no push.",
-                "commit": commit, "branch": branch, "prUrl": None}
+        result = {"status": "succeeded", "summary": "Local fixture Git branch committed and verified; no push.",
+                  "commit": commit, "branch": branch, "prUrl": None}
+        if retain_bundle:
+            base = git(repo,home,"rev-parse","main").strip().decode("ascii")
+            if not re.fullmatch(r"[0-9a-f]{40}",base):
+                raise RunnerError("invalid_commit")
+            # Bundle only generated fixture Git history, not user files.
+            bundle = root / "fixture.bundle"
+            git(clone,home,"bundle","create",str(bundle),"refs/heads/main","refs/heads/"+branch)
+            data = read_file(bundle,1024*1024)
+            saved = state / (job_id+".bundle")
+            fd=os.open(saved,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+            with os.fdopen(fd,"wb") as output:
+                output.write(data)
+            result.update(baseSha=base,bundleName=saved.name)
+        return result
 
 
 def main():
