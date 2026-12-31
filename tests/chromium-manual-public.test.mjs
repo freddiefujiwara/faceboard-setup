@@ -21,7 +21,14 @@ test('manual browser tracks only explicitly opened public tab, never authentic D
    if(method==='Page.navigate'&&params.url?.startsWith('https://example.com'))await rawCall('Fetch.enable',{patterns:[{urlPattern:'*'}]},sessionId);
    return rawCall(method,params,sessionId);
  };
- t.after(async()=>{child.kill();await new Promise(r=>child.once('close',r));await rm(profile,{recursive:true,force:true});});
+ t.after(async()=>{
+  // Register before signaling. Chromium children may close their profile a
+  // little after the browser process exits; retry only filesystem cleanup.
+  if(child.exitCode===null&&child.signalCode===null){
+   const closed=new Promise(r=>child.once('close',r));child.kill();await closed;
+  }
+  await rm(profile,{recursive:true,force:true,maxRetries:10,retryDelay:100});
+ });
  const config={publicPages:[url],tools:{Secret:{url:magic}}};
  tracker=manualPublic({call,config:()=>config});
  await call('Target.setDiscoverTargets',{discover:true});

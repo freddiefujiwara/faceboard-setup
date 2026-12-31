@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"common/dev-local"))
-from local_worker import LocalJobs,validate_approval,model_transport,operator_review,MODE,AWAITING
+from local_worker import LocalJobs,validate_approval,model_transport,operator_review,operator_review_diff,operator_publish,MODE,AWAITING,PUBLISHED
 from trial import git,sha,prepare_trial
 
 BASE="# Local trial fixture\n"
@@ -73,6 +73,92 @@ class LocalWorkerTest(unittest.TestCase):
             if result["status"] in {"awaiting_review","failed","cancelled","timed_out","interrupted"}: return result
             time.sleep(.02)
         self.fail("job did not finish")
+
+    def publish_fixture(self,job,calls):
+        # Use actual independent local Git verification and fake writer only.
+        from publish_trial import approved_publish
+        fixture=self
+        class Remote:
+            def __init__(self,repo,token,home):
+                fixture.assertEqual(repo,fixture.approval["repo"])
+                fixture.assertEqual(token,"FIXTURE_GITHUB_TOKEN")
+                self.repo=repo;self.home=home;self.ref=None
+            def remote_base(self):return fixture.base
+            def branch_lookup(self,branch):return self.ref
+            def push(self,checkout,branch,commit):
+                calls.append("push")
+                fixture.assertEqual(git(checkout,self.home,"show",commit+":README.md").decode(),EDIT)
+                self.ref=commit
+            def open_or_find_pr(self,branch,commit,base_sha):
+                calls.append("pr")
+                fixture.assertEqual(branch,"faceboard-job-"+job)
+                return "https://github.com/freddiefujiwara/trial-fixture/pull/1"
+        def acquire(repo,home,approval,**kwargs):
+            git(repo,home,"fetch","--depth=1","--",self.src.as_uri(),"refs/heads/main:refs/heads/source-main",fixture=True)
+        def publish(state,approval,result,digest,**kwargs):
+            return approved_publish(state,approval,result,digest,acquire=acquire,transport=Remote,**kwargs)
+        cred=self.root/"credential"
+        cred.mkdir(mode=0o700,exist_ok=True)
+        (cred/"token").write_text("FIXTURE_GITHUB_TOKEN");(cred/"token").chmod(0o600)
+        digest=operator_review(self.state,self.approval,job)["proposal"]["digest"]
+        return operator_publish(self.state,self.approval,job,digest,credential_directory=cred,publish=publish)
+
+    def test_independent_review_publish_receipt_and_idempotency(self):
+        import fcntl
+        from publish_trial import review_trial
+        jobs=LocalJobs(self.state,self.approval,generate=generate(),prepare=self.prepare)
+        req=request();job=jobs.dispatch(req)["job"]["jobId"]
+        self.assertEqual(self.wait(jobs,job)["status"],"awaiting_review")
+        def acquire(repo,home,approval,**kwargs):
+            git(repo,home,"fetch","--depth=1","--",self.src.as_uri(),"refs/heads/main:refs/heads/source-main",fixture=True)
+        reviewed=operator_review_diff(self.state,self.approval,job,review=lambda *args:review_trial(*args,acquire=acquire))
+        self.assertEqual(reviewed["status"],"awaiting_operator_approval")
+        self.assertIn("+Reviewed documentation.",reviewed["diff"])
+        self.assertNotIn("other.txt",reviewed["diff"])
+        self.assertEqual(jobs.dispatch(status(job))["job"]["status"],"awaiting_review")
+        digest=reviewed["proposal"]["digest"]
+        with self.assertRaises(ValueError):
+            operator_publish(self.state,self.approval,job,"f"*64,use_existing_gh_auth=True,publish=lambda *_:self.fail("publish"))
+        # Publication lock is independent of long-running worker state lock.
+        lock=os.open(self.state/".publication.lock",os.O_CREAT|os.O_RDWR,0o600)
+        try:
+            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            with self.assertRaises(BlockingIOError):
+                operator_publish(self.state,self.approval,job,digest,use_existing_gh_auth=True,publish=lambda *_:self.fail("publish"))
+        finally:os.close(lock)
+        # Wrong repository URL must not create a receipt or published status.
+        with self.assertRaises(ValueError):
+            operator_publish(self.state,self.approval,job,digest,use_existing_gh_auth=True,
+                             publish=lambda *a,**k:{"ok":True,"prUrl":"https://github.com/other/repo/pull/1"})
+        self.assertEqual(jobs.dispatch(status(job))["job"]["status"],"awaiting_review")
+        calls=[]
+        receipt=self.publish_fixture(job,calls)
+        self.assertEqual(calls,["push","pr"])
+        self.assertEqual(receipt["proposalDigest"],digest)
+        self.assertEqual(receipt["head"],"faceboard-job-"+job)
+        self.assertEqual(receipt["baseSha"],self.base)
+        path=self.state/"publications"/(job+".json")
+        self.assertEqual(path.stat().st_mode&0o777,0o600)
+        self.assertEqual(json.loads(path.read_text()),receipt)
+        # Existing verified receipt makes retry read-only, even if credential
+        # directory is missing; never re-open a PR on repeat.
+        self.assertEqual(operator_publish(self.state,self.approval,job,digest,credential_directory=self.root/"missing",
+                                          publish=lambda *_:self.fail("repeat write")),receipt)
+        for action in ("job_status","cancel_job"):
+            view=jobs.dispatch(status(job,action))["job"]
+            self.assertEqual(view["status"],"published")
+            self.assertEqual(view["repository"],self.approval["repo"])
+            self.assertEqual(view["prUrl"],receipt["prUrl"])
+            self.assertEqual(view["summary"],PUBLISHED)
+        self.assertEqual(jobs.dispatch(req)["job"]["status"],"published")
+        # Operator review metadata remains intact and no model is re-run.
+        self.assertEqual(operator_review(self.state,self.approval,job)["proposal"]["digest"],digest)
+        restarted=LocalJobs(self.state,self.approval,generate=lambda *_:self.fail("model"))
+        self.assertEqual(restarted.dispatch(status(job))["job"]["status"],"published")
+        path.write_text(json.dumps({**receipt,"prUrl":"https://github.com/freddiefujiwara/trial-fixture/pull/2"}))
+        self.assertEqual(restarted.dispatch(status(job))["code"],"invalid")
+        with self.assertRaises(ValueError):
+            operator_publish(self.state,self.approval,job,digest,use_existing_gh_auth=True,publish=lambda *_:self.fail("repeat write"))
 
     def test_real_git_model_artifact_and_one_shot_restart(self):
         jobs=LocalJobs(self.state,self.approval,generate=generate(),prepare=self.prepare)
@@ -232,6 +318,28 @@ console.log(JSON.stringify({jobId:job.jobId,status:status.status}));"""
             self.assertEqual(result,{"ok":True,"jobId":job,"status":"awaiting_review","summary":AWAITING,"prUrl":None})
             self.assertEqual(call("submit",data=req)["jobId"],job)
             self.assertEqual(call("submit",data={**req,"requestId":str(uuid.uuid4())})["code"],"state_limit")
+            calls=[]
+            receipt=self.publish_fixture(job,calls)
+            self.assertEqual(calls,["push","pr"])
+            published={"ok":True,"jobId":job,"status":"published","summary":PUBLISHED,
+                       "repository":self.approval["repo"],"prUrl":receipt["prUrl"]}
+            self.assertEqual(call("status",job),published)
+            self.assertEqual(call("cancel",job),published)
+            self.assertEqual(call("submit",data=req),published)
+            if module:
+                code="""const {devJobClient,permitDevJob}=await import(process.argv[1]);
+const id=process.argv[2],args={jobId:id};
+if(!permitDevJob('job_status',args,'status '+id))process.exit(1);
+const client=devJobClient();if(!await client.discover()||client.mode()!=='local-readme')process.exit(2);
+const status=await client.run('job_status',args);
+if(status.status!=='published'||status.jobId!==id||status.prUrl!=='https://github.com/freddiefujiwara/trial-fixture/pull/1')process.exit(3);
+console.log(JSON.stringify({jobId:status.jobId,status:status.status,prUrl:status.prUrl}));"""
+                cross=subprocess.run(["node","--input-type=module","-e",code,Path(module).resolve().as_uri(),job],
+                                     env={**env,"HOME":str(home)},stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=20)
+                self.assertEqual(cross.returncode,0,"Gemini published receipt integration failed")
+                self.assertEqual(json.loads(cross.stdout),{"jobId":job,"status":"published","prUrl":receipt["prUrl"]})
+
+
         finally:
             if proc.poll() is None:proc.terminate();proc.wait(10)
             proc.stderr.close()

@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: freddiefujiwara/faceboard-gemini
-          ref: 317bf81e179e8a5d2af1518b8b7c17ce78102d6d
+          ref: 55944ee4119dd0320e16bc66a6312277b400000e
           path: gemini-local
           persist-credentials: false
       - run: GEMINI_LOCAL_MODULE="$PWD/gemini-local/dev-jobs.mjs" python3 -B tests/dev-local-worker-test.py -v

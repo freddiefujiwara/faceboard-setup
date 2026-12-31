@@ -32,5 +32,7 @@ if [[ $(id -u) != 0 ]]; then
   test -x "$tmp/home/.local/bin/faceboard-dev-local-worker"
   test -x "$tmp/home/.local/bin/faceboard-dev-local-job"
   "$tmp/home/.local/bin/faceboard-dev-local-worker" --help | grep -q -- "--approval"
+  "$tmp/home/.local/bin/faceboard-dev-local-worker" review-diff --help | grep -q -- "--approval"
+  "$tmp/home/.local/bin/faceboard-dev-local-worker" publish --help | grep -q -- "--approved-digest"
   test ! -e "$tmp/home/.config/faceboard"
 fi

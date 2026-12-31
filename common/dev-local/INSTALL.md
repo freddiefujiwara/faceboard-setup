@@ -55,11 +55,53 @@ For a verified local proposal, the operator-only review command is:
 faceboard-dev-local-worker review JOB_UUID --state /private/local-trial-state --approval /private/local-approval.json
 ```
 
-This verifies local metadata and artifact hash. It does not separately fetch
-the public repository or publish. The trusted independent review and publication
-entrypoint, also installed as private reviewed source (not exposed to the
-helper/model), is `dev-trial/publish_trial.py` in the installed bundle. Follow
-the existing `common/dev-trial/PUBLISH.md` procedure, using the job's private
-`local-artifacts/JOB_UUID` directory and its `approval.json`, `proposal.json`
-and thin bundle. A real PR requires independently reviewed diff and explicit
-digest approval; do not publish solely on an `awaiting_review` status.
+This verifies local metadata and artifact hash without network. It does not
+approve the proposal. To independently verify the current public main and
+display the exact README patch and proposal digest, run:
+
+```sh
+faceboard-dev-local-worker review-diff JOB_UUID --state /private/local-trial-state --approval /private/local-approval.json
+```
+
+Only inspect this result in a trusted operator terminal. Review-diff fetches
+only the already approved public repository anonymously. It does not read
+GitHub credentials, send data to a model or publish anything. If main has
+changed, start a new, explicitly approved job against the new commit.
+
+After the human user separately approves that exact patch and digest for
+publication, use either the dedicated broker credential directory or explicit
+reuse of the operator's existing GitHub CLI login:
+
+```sh
+faceboard-dev-local-worker publish JOB_UUID --state /private/local-trial-state --approval /private/local-approval.json --approved-digest REVIEWED_DIGEST --credential-directory /private/broker
+```
+
+```sh
+faceboard-dev-local-worker publish JOB_UUID --state /private/local-trial-state --approval /private/local-approval.json --approved-digest REVIEWED_DIGEST --use-existing-gh-auth --gh-path /absolute/trusted/path/to/gh
+```
+
+Replace the illustrative paths, UUID and digest with the reviewed values.
+A dedicated broker token is preferred; it must be in a mode-0600 file named
+`token` inside a private mode-0700 directory. The existing personal login
+option is deliberately explicit; it can have broader permissions. The
+trusted absolute path can point to a versioned Mise GitHub CLI executable,
+not a symlink or shim. Do not print, copy or pass the token as a command
+argument. See `common/dev-trial/PUBLISH.md` for the fixed broker boundary.
+
+The operator publication entrypoint independently verifies the repository,
+base, exact artifact and README patch again. It creates only the approved
+new branch and PR, never a merge, deployment, release or credentials change.
+There is no publication operation in the voice/model helper.
+
+On verified publication, a private receipt is retained under
+`/private/local-trial-state/publications/JOB_UUID.json`. The worker can
+report `published` and the verified PR URL for that job. Until a verified
+receipt exists, `awaiting_review` with `prUrl:null` is not confirmation
+of any GitHub write. If an uncertain failure occurs, review the branch
+and PR manually before trying again; never assume an error means no write.
+
+The v1 install manifest is fixed for this first released build. An operator
+who privately installed a different prerelease v1 must not overwrite it:
+the current installer refuses differing content. A future upgrade requires
+its own reviewed versioned installation and switch procedure. Keep job
+state, approvals, credentials and receipts outside the installed bundle.

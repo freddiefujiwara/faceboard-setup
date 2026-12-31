@@ -53,6 +53,25 @@ class InstalledLocalTest(unittest.TestCase):
             worker = run(str(bin / "faceboard-dev-local-worker"), "--help")
             self.assertEqual(worker.returncode, 0, worker.stderr)
             self.assertIn(b"--approval", worker.stdout)
+            for command in ("review", "review-diff", "publish"):
+                help_result = run(str(bin / "faceboard-dev-local-worker"), command, "--help")
+                self.assertEqual(help_result.returncode, 0, help_result.stderr)
+                self.assertIn(b"--approval", help_result.stdout)
+            self.assertFalse((home / ".config").exists())
+            unknown_job = str(uuid.uuid4())
+            missing_state = root / "missing-state"
+            missing_approval = root / "missing-approval.json"
+            missing_credential = root / "missing-token-dir"
+            common_args = ["--state", str(missing_state), "--approval", str(missing_approval)]
+            for command, extra in (
+                ("review-diff", []),
+                ("publish", ["--approved-digest", "1"*64, "--credential-directory", str(missing_credential)]),
+            ):
+                refused = run(str(bin / "faceboard-dev-local-worker"), command, unknown_job, *common_args, *extra)
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertFalse(json.loads(refused.stdout)["ok"])
+            for path in (missing_state, missing_approval, missing_credential):
+                self.assertFalse(path.exists())
             helper = run(str(bin / "faceboard-dev-local-job"), "discover")
             self.assertNotEqual(helper.returncode, 0)
             self.assertEqual(json.loads(helper.stdout), {"ok":False,"code":"unavailable"})
@@ -125,6 +144,16 @@ class InstalledLocalTest(unittest.TestCase):
                 review=run(str(worker),"review",fake_job,"--state",str(state),"--approval",str(approval))
                 self.assertNotEqual(review.returncode,0)
                 self.assertEqual(json.loads(review.stdout),{"ok":False,"code":"unavailable"})
+                review_diff=run(str(worker),"review-diff",fake_job,"--state",str(state),"--approval",str(approval))
+                self.assertNotEqual(review_diff.returncode,0)
+                self.assertFalse(json.loads(review_diff.stdout)["ok"])
+                publication=run(str(worker),"publish",fake_job,"--state",str(state),"--approval",str(approval),
+                                "--approved-digest","1"*64,"--credential-directory",str(root/"no-token"))
+                self.assertNotEqual(publication.returncode,0)
+                self.assertFalse(json.loads(publication.stdout)["ok"])
+                self.assertFalse((root/"no-token").exists())
+                receipts=state/"publications"
+                self.assertFalse(receipts.exists() and list(receipts.iterdir()))
                 self.assertEqual(list((state/"local-artifacts").iterdir()),[])
                 self.assertEqual(list(state.glob("*.json")),[])
                 self.assertFalse((home/".config").exists())
