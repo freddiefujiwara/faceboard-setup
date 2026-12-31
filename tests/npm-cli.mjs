@@ -127,3 +127,17 @@ test('shell probe accepts only fixed read-only action and safe JSON',()=>{
   assert.deepEqual(readdirSync(home),[]);
  }finally{rmSync(home,{recursive:true,force:true});}
 });
+
+test('policy audit reports only fixed metadata and refuses mutation flags',()=>{
+ const home=mkdtempSync(join(tmpdir(),'faceboard-policy-audit-'));
+ try{
+  for(const args of [['dev-shell','policy-audit','--apply'],['dev-shell','policy-audit','/etc/passwd']])assert.equal(run(home,...args).status,2);
+  const result=run(home,'dev-shell','policy-audit');
+  assert.equal(result.status,0,result.stderr);const a=JSON.parse(result.stdout);
+  assert.deepEqual(Object.keys(a).sort(),['bwrap','kernel','loaded','packages','profileMatch','profiles','version']);
+  assert.equal(a.version,1);assert.deepEqual(Object.keys(a.packages).sort(),['apparmor','apparmor-profiles','bubblewrap']);
+  assert.deepEqual(Object.keys(a.profiles).sort(),['installed','localBwrap','localPayload','packaged']);
+  assert.ok(Object.values(a.profiles).every(p=>p.sha256===null||/^[a-f0-9]{64}$/.test(p.sha256)));
+  assert.deepEqual(readdirSync(home),[]);
+ }finally{rmSync(home,{recursive:true,force:true});}
+});
