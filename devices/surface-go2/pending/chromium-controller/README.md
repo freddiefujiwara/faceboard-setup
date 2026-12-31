@@ -37,3 +37,9 @@ Run with a dedicated test environment and no live Faceboard on port 2525:
 ```sh
 CHROMIUM_PATH=/path/to/chromium node --test tests/chromium-controller.test.mjs
 ```
+
+The optional dedicated capability socket implements the contract in
+common/capabilities/README.md. Only exact registered HTTPS pages may be
+read anonymously, after the current visible external tab is checked.
+Opening a registered login URL makes the resulting tab ineligible for
+public reading. In manual mode the capabilities are not offered.

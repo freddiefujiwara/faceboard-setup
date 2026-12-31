@@ -33,7 +33,7 @@ and receives one bounded newline-terminated JSON response. For example:
   `{"version":1,"ok":true,"capabilities":["read_public","open_registered"]}`.
 - `{"version":1,"operation":"read_public"}` returns
   `{"version":1,"ok":true,"public":true,"source":"anonymous","text":"Public text"}`.
-  The trusted controller must verify the active visible external HTTP(S)
+  The trusted controller must verify the active visible external HTTPS
   page, confirm it is public via a separate anonymous context, with no
   authentication, form values, hidden DOM, cookie/session, account data,
   local or private network resource, redirects to login, query or fragments.
@@ -44,8 +44,12 @@ and receives one bounded newline-terminated JSON response. For example:
 - Failure is `{"version":1,"ok":false}`; no details or secrets.
 
 The read response includes only plain text, up to 8000 characters. The
-helper validates the response shape. Browser controller implementation
-and physical-device verification are separate work.
+helper validates the response shape. Public reads require an exact URL
+registered in the private `publicPages` list, no query/fragment, public IPv4
+DNS and pinned HTTPS without redirects. The controller refuses a tab opened
+via a registered login link. HTML is parsed in a disposable anonymous
+context with subresource requests blocked. Physical-device verification
+remains separate.
 
 ## Private configuration
 
@@ -53,7 +57,7 @@ Create `~/.config/faceboard/capabilities.json` as the desktop user,
 file mode 0600. Never commit it. No real credential is included here.
 
 ```json
-{"version":1,"tools":{"Calendar":{"url":"https://example.invalid/tool"}}}
+{"version":1,"tools":{"Calendar":{"url":"https://example.invalid/tool"}},"publicPages":["https://example.com/"]}
 ```
 
 The secret URL stays within the local config and trusted local socket.
