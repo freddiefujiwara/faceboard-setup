@@ -305,7 +305,8 @@ def gsettings_set(key, value):
 
 
 def os_theme_state():
-    # The OS theme is the GNOME color scheme; the GTK theme follows it.
+    # The OS theme is the GNOME color scheme (what the portal and Chromium
+    # report as prefers-color-scheme); the GTK theme follows it.
     # "default" has no preference, so fall back to the GTK theme variant.
     scheme = gsettings_get("color-scheme")
     if scheme == "prefer-dark":
