@@ -112,3 +112,40 @@ reviewed binary as `gh` in a private, owner-only directory, verify it is
 byte-identical (for example, use `cmp -s` or compare SHA-256), and pass that
 absolute path. No GitHub credential is copied or printed. A changed or
 unverified binary must not be used.
+
+## Verified npm tarball staging
+
+An npm consumer tree can have group-writable directories or files when the
+user's umask is 002. The default installer deliberately refuses those
+sources. Do not change that tree's permissions or relax the installer.
+A reviewed standalone launcher can verify the exact distribution tarball and
+stage only the fixed installer and its required modules in temporary private
+directories before using the existing immutable installer.
+
+Obtain the launcher through an independently trusted source (for example,
+the exact reviewed Git commit in a safely owned, non-group-writable
+checkout). Do not execute a launcher from the group-writable npm tree and
+expect it to verify itself. Obtain the exact reviewed release's full
+`dist.integrity` separately from the trusted npm registry or release
+verification. Supply that SHA-512 SRI, not a digest computed only from the
+untrusted local archive.
+
+From a trusted terminal, with the exact archive and integrity already
+confirmed, the single apply command is:
+
+```sh
+/usr/bin/python3 -I -B /trusted/faceboard-setup/common/dev-local/install-verified.py \
+  --tarball /absolute/path/to/faceboard-setup-VERSION.tgz \
+  --integrity 'sha512-EXACT_REVIEWED_NPM_INTEGRITY' --apply
+```
+
+Without `--apply`, the launcher verifies and validates the archive and
+returns a fixed report, with no persistent changes. It never downloads or
+updates packages itself. The archive may have a group-write bit, but only the
+exact verified private snapshot is used. Linked files, path traversal,
+duplicate entries, nonregular entries, unexpected package identity, excessive
+archive size, and digest mismatch are rejected. The launcher runs the
+existing reviewed installer using private source, not the installed npm
+tree. Existing destinations and commands must be unchanged and safely owned.
+An unsafe destination such as a group-writable `~/.local/bin` is still
+refused; no chmod or overwrite is attempted. No worker starts automatically.
