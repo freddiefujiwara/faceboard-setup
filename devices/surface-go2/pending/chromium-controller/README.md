@@ -43,3 +43,15 @@ common/capabilities/README.md. Only exact registered HTTPS pages may be
 read anonymously, after the current visible external tab is checked.
 Opening a registered login URL makes the resulting tab ineligible for
 public reading. In manual mode the capabilities are not offered.
+
+## Reviewed device upgrade
+
+The normal apply still refuses to overwrite a different controller.
+For the two reviewed prior versions only, use the explicit
+`--upgrade-reviewed` option after closing a voice call. It checks the
+old SHA-256, saves a private copy under faceboard-controller-backup,
+installs sibling modules, and swaps the entry point last. It does not
+restart Chromium or the kiosk service. Review and restart separately.
+If the new controller fails, restore the recorded backup controller
+with mode 0644 and restart the same service; the unused sibling modules
+may remain. Unknown existing code or conflicting modules is refused.
