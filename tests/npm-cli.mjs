@@ -15,6 +15,8 @@ test('list, docs, help and path are read-only; unsafe inputs rejected',()=>{
   assert.match(run(home,'bootstrap').stdout,/Faceboard 1.0.14/);
   assert.match(run(home,'desktop').stdout,/Labwc, Waybar/);
   assert.match(run(home,'voice').stdout,/Keep Muse active/);
+  assert.match(run(home,'capabilities').stdout,/Keep existing browser and voice services unchanged/);
+  assert.equal(run(home,'capabilities','--apply','extra').status,2);
   assert.equal(run(home,'voice','--apply','extra').status,2);
   assert.equal(run(home,'desktop','--apply','extra').status,2);
   assert.equal(run(home,'bootstrap','--apply','extra').status,2);
