@@ -79,9 +79,17 @@ class ShellProbeTest(unittest.TestCase):
         self.assertIn(value["apparmor"],{"restricted","unrestricted","unknown"})
         self.assertEqual(value["dependencies"],{"bwrap":True,"git":True,"prlimit":True,"python3":True})
         self.assertEqual(result.stderr,b"")
-        self.assertEqual(result.returncode,0,value["code"])
-        self.assertEqual(value["code"],"available")
-        self.assertTrue(value["ready"])
+        # The positive runner MUST demonstrate isolation. A separate target-OS
+        # diagnostic job may prove a real namespace denial is reported safely,
+        # but may never convert it into a ready/successful isolation result.
+        if os.environ.get("FACEBOARD_PROBE_TARGET_DIAGNOSTIC")=="1" and not value["ready"]:
+            self.assertEqual(result.returncode,1)
+            self.assertIn(value["code"],{"namespace_denied","loopback_denied"})
+            print("Target host denied real isolation; readiness is false.")
+        else:
+            self.assertEqual(result.returncode,0,value["code"])
+            self.assertEqual(value["code"],"available")
+            self.assertTrue(value["ready"])
 
 
 if __name__=="__main__":unittest.main()

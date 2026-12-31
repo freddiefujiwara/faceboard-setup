@@ -53,3 +53,13 @@ Official Ubuntu documentation:
 - [Ubuntu 24.04 release notes](https://documentation.ubuntu.com/release-notes/24.04/)
 - [AppArmor security documentation](https://documentation.ubuntu.com/security/security-features/privilege-restriction/apparmor/)
 - [Ubuntu 25.04 release notes (Bubblewrap profile)](https://documentation.ubuntu.com/release-notes/25.04/)
+
+## CI evidence
+
+The Ubuntu 22.04 job requires a real successful sandbox probe. Ubuntu 24.04
+also runs the actual binary and checks the result. It may report a real
+kernel namespace/loopback denial, in which case the diagnostic test passes
+only if the command returns exit 1 and `ready:false`. That is evidence of
+safe refusal, not of working shell isolation on Ubuntu 24.04. Any other
+failure, or a denial in the positive job, fails CI. No test or security
+control is skipped.
