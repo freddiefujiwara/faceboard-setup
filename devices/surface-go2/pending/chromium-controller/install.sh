@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root="$(cd -- "$(dirname -- "$0")" && pwd)"
+mode="${1:---dry-run}"
+[[ "$mode" == --dry-run || "$mode" == --apply || "$mode" == --upgrade-reviewed ]] || exit 2
+echo 'Install the reviewed Surface Chromium controller without restarting a service.'
+[[ "$mode" != --dry-run ]] || exit 0
+[[ $(id -u) != 0 ]] || exit 2
+dest="$HOME/.local/bin/faceboard-chromium.mjs"
+[[ ! -L "$HOME/.local" && ! -L "$(dirname "$dest")" && ! -L "$dest" ]] || exit 2
+modules=("$HOME/.local/bin/target-close.mjs" "$HOME/.local/bin/public-text.mjs" "$HOME/.local/bin/capability-server.mjs")
+for module in "${modules[@]}"; do
+  [[ ! -L "$module" ]] || exit 2
+  if [[ -e "$module" ]]; then
+    cmp -s "$root/$(basename "$module")" "$module" || { echo 'Existing module unchanged; review differences first.' >&2; exit 2; }
+  fi
+done
+if [[ -e "$dest" ]] && ! cmp -s "$root/faceboard-chromium.mjs" "$dest"; then
+  [[ "$mode" == --upgrade-reviewed ]] || { echo 'Existing controller unchanged; review differences first.' >&2; exit 2; }
+  [[ -f "$dest" && -O "$dest" ]] || exit 2
+  hash=$(sha256sum "$dest" | cut -d' ' -f1)
+  case "$hash" in
+    4830ea48317a15b1d00b8a480b16d72b2424cd994bfbde84b77cc69418b22f47|bf5f7b1efd37b5af9297713e3b5a9c84ba47f4f836b3071575fc1ca576fd94a4) ;;
+    *) echo 'Unreviewed controller unchanged.' >&2; exit 2;;
+  esac
+  backups="$HOME/.local/share/faceboard-controller-backup"
+  [[ ! -L "$HOME/.local/share" && ! -L "$backups" ]] || exit 2
+  mkdir -p -m 0700 "$backups"
+  [[ -d "$backups" && -O "$backups" && "$(stat -c %a "$backups")" == 700 ]] || exit 2
+  backup=$(mktemp -d "$backups/previous-XXXXXXXX")
+  install -m 0600 "$dest" "$backup/faceboard-chromium.mjs"
+  cmp -s "$dest" "$backup/faceboard-chromium.mjs"
+  echo "Controller backup: $backup/faceboard-chromium.mjs"
+fi
+mkdir -p "$(dirname "$dest")"
+stage=$(mktemp -d "$(dirname "$dest")/.controller-stage-XXXXXXXX")
+trap 'rm -rf "$stage"' EXIT
+for module in "${modules[@]}"; do
+  file=$(basename "$module")
+  install -m 0644 "$root/$file" "$stage/$file"
+  cmp -s "$root/$file" "$stage/$file"
+done
+install -m 0644 "$root/faceboard-chromium.mjs" "$stage/faceboard-chromium.mjs"
+cmp -s "$root/faceboard-chromium.mjs" "$stage/faceboard-chromium.mjs"
+# The old process remains running. Install dependencies before atomically
+# swapping the controller entry point, so failure cannot leave a broken import.
+for module in "${modules[@]}"; do
+  [[ -e "$module" ]] || mv -f "$stage/$(basename "$module")" "$module"
+done
+if [[ ! -e "$dest" ]] || ! cmp -s "$root/faceboard-chromium.mjs" "$dest"; then
+  mv -f "$stage/faceboard-chromium.mjs" "$dest"
+fi

@@ -1,0 +1,57 @@
+# Surface Chromium controller
+
+The original unchanged controller was imported from the working Surface
+device. Its baseline SHA-256 was:
+
+```
+4830ea48317a15b1d00b8a480b16d72b2424cd994bfbde84b77cc69418b22f47
+```
+
+It manages browser tabs via its established local socket and Chromium
+remote debugging pipe. No account data, keys or profile are included.
+The optional installer copies it to the known user path only if it is
+missing; if it already exists and matches, nothing changes. A different
+file is refused. The default is dry-run. No service is restarted.
+
+```sh
+bash devices/surface-go2/pending/chromium-controller/install.sh --dry-run
+```
+
+The new dedicated capability socket is not part of this baseline import.
+
+The controller now waits for a closed target to disappear from the CDP
+target list. A missing-target error is ignored only if the target is
+independently confirmed gone. The separate close-target module is copied
+with the controller. Other browser actions remain unchanged.
+
+The controller's internal headless regression test launches Chromium,
+uses a local delayed HTTP fixture, observes the navigation status banner,
+and checks that the two-tab count returns to one when going home. CI uses
+a temporary test copy with only the Chromium executable path substituted
+for portability, and runs multiple independent fresh profiles. The original source hash
+remains recorded above. Physical
+Wayland, manual mode, audio/OSK and device focus checks are still separate.
+
+Run with a dedicated test environment and no live Faceboard on port 2525:
+
+```sh
+CHROMIUM_PATH=/path/to/chromium node --test tests/chromium-controller.test.mjs
+```
+
+The optional dedicated capability socket implements the contract in
+common/capabilities/README.md. Only exact registered HTTPS pages may be
+read anonymously, after the current visible external tab is checked.
+Opening a registered login URL makes the resulting tab ineligible for
+public reading. In manual mode the capabilities are not offered.
+
+## Reviewed device upgrade
+
+The normal apply still refuses to overwrite a different controller.
+For the two reviewed prior versions only, use the explicit
+`--upgrade-reviewed` option after closing a voice call. It checks the
+old SHA-256, saves a private copy under faceboard-controller-backup,
+installs sibling modules, and swaps the entry point last. It does not
+restart Chromium or the kiosk service. Review and restart separately.
+If the new controller fails, restore the recorded backup controller
+with mode 0644 and restart the same service; the unused sibling modules
+may remain. Unknown existing code or conflicting modules is refused.

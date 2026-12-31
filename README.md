@@ -22,7 +22,7 @@ Start once from a fresh Ubuntu user account with an internet connection.
 Download the release installer and run it:
 
 ```sh
-curl -fsSL -o faceboard-install.sh https://raw.githubusercontent.com/freddiefujiwara/faceboard-setup/v0.1.10/install.sh
+curl -fsSL -o faceboard-install.sh https://raw.githubusercontent.com/freddiefujiwara/faceboard-setup/v0.1.11/install.sh
 bash faceboard-install.sh --apply
 ```
 
@@ -186,7 +186,7 @@ by the default setup. A real-device test is still required.
 
 Keep the existing Muse service. The independently published
 [faceboard-gemini](https://github.com/freddiefujiwara/faceboard-gemini)
-package is pinned to version 0.1.3 in `common/versions.env`.
+package is pinned to version 0.1.4 in `common/versions.env`.
 Use Node.js 24 from mise. On the desktop install `pulseaudio-utils`
 if `parec` and `pacat` are missing.
 
@@ -194,7 +194,7 @@ End any active voice call and select Muse before installing or updating.
 Save a copy of the previous voice package directory for rollback.
 
 ```sh
-npm install --prefix ~/.local/share/faceboard-voice --ignore-scripts --save-exact faceboard-gemini@0.1.3
+npm install --prefix ~/.local/share/faceboard-voice --ignore-scripts --save-exact faceboard-gemini@0.1.4
 faceboard-setup voice --apply
 ```
 
@@ -217,6 +217,25 @@ to disable search without disabling the local Faceboard tools.
 
 See [local capabilities](common/capabilities/README.md). It is opt-in;
 older browser controllers are not changed or accessed.
+
+### Upgrade the reviewed Surface controller
+
+Keep Muse selected and end the current call. The following commands
+use the installed 0.1.11 package and do not restart any service:
+
+```sh
+faceboard-setup capabilities --apply
+bash "$HOME/.local/share/faceboard-app/app/node_modules/faceboard-setup/devices/surface-go2/pending/chromium-controller/install.sh" --upgrade-reviewed
+```
+
+The second command refuses an unknown controller. It keeps a private
+backup of the original before replacing it. Review the result and
+restart the kiosk separately. Then run
+`~/.local/bin/faceboard-capability discover`. This reports only which
+capabilities are ready. Configure the exact public URLs and named login
+tools locally as described in the [capability guide](common/capabilities/README.md).
+The private URLs and credentials must never be added to this repository.
+Drive is off by default; consent and token refresh are not yet provided.
 
 ## Managed voice updates
 
