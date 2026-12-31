@@ -1,0 +1,202 @@
+#!/usr/bin/python3 -I
+"""Fixed SSH transport for the fixture worker; no arbitrary command or destination."""
+import base64
+import ipaddress
+import os
+import pwd
+import re
+import selectors
+import signal
+import stat
+import struct
+import subprocess
+import sys
+import time
+from pathlib import Path
+# Isolated Python plus an exact adjacent-module location, not PYTHONPATH.
+_source = Path(__file__).resolve().parent
+_protocol = _source / "protocol.py"
+if not _protocol.is_file() or _protocol.is_symlink():
+    raise RuntimeError("Adjacent protocol unavailable")
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(_source))
+from protocol import (MARKER, MAX, encode, exact, parse, public_response,
+                      unavailable, validate_request, validate_response)
+
+SSH = "/usr/bin/ssh"
+SAFE_PATH = re.compile(r"/[a-zA-Z0-9_./-]+", re.ASCII)
+USER = re.compile(r"[a-z_][a-z0-9_-]{0,31}", re.ASCII)
+DNS = re.compile(r"(?=.{1,253}$)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", re.ASCII)
+
+
+def safe_folder(path):
+    if not SAFE_PATH.fullmatch(str(path)) or not path.is_absolute() or ".." in path.parts:
+        raise ValueError("unsafe path")
+    for directory in path.parents:
+        st = directory.lstat()
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid not in (0, os.getuid()):
+            raise ValueError("unsafe ancestor")
+        if st.st_mode & 0o022 and not st.st_mode & stat.S_ISVTX:
+            raise ValueError("writable ancestor")
+    st = path.lstat()
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid() or stat.S_IMODE(st.st_mode) != 0o700:
+        raise ValueError("private folder required")
+    return path
+
+
+def private_file(path, *, read=False, limit=MAX):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as f:
+        st = os.fstat(f.fileno())
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_nlink != 1 or stat.S_IMODE(st.st_mode) != 0o600 or st.st_size > limit:
+            raise ValueError("private file required")
+        if read:
+            data = f.read(limit+1)
+            if len(data) > limit:
+                raise ValueError("file size")
+            return data
+    return path
+
+
+def host_key_blob(value):
+    raw = base64.b64decode(value, validate=True)
+    # OpenSSH wire encoding: length + ssh-ed25519 + length + 32 key bytes.
+    prefix = struct.pack(">I", 11) + b"ssh-ed25519" + struct.pack(">I", 32)
+    if not raw.startswith(prefix) or len(raw) != len(prefix)+32:
+        raise ValueError("invalid pinned key")
+
+
+def config(folder):
+    safe_folder(folder)
+    value = parse(private_file(folder / "config.json", read=True))
+    if not exact(value, {"version", "host", "user", "port"}) or type(value["version"]) is not int or value["version"] != 1:
+        raise ValueError("config")
+    host, user, port = value["host"], value["user"], value["port"]
+    if not isinstance(host, str) or host.startswith("-") or not isinstance(user, str) or not USER.fullmatch(user):
+        raise ValueError("host/user")
+    if type(port) is not int or not 1 <= port <= 65535:
+        raise ValueError("port")
+    try:
+        address = ipaddress.ip_address(host)
+        if isinstance(address, ipaddress.IPv6Address) and address.scope_id:
+            raise ValueError("scope")
+        if str(address) != host:
+            raise ValueError("noncanonical address")
+    except ValueError:
+        if not DNS.fullmatch(host) or host.isnumeric():
+            raise ValueError("host")
+    identity = private_file(folder / "identity", limit=65536)
+    known_path = folder / "known_hosts"
+    known = private_file(known_path, read=True, limit=4096).decode("ascii")
+    # Single exact host pin only: no wildcard, patterns, certificate authority,
+    # hashed broad entry, additional trusted key, or automatic acquisition.
+    fields = known.strip().split()
+    expected = host if port == 22 else f"[{host}]:{port}"
+    if len(known.strip().splitlines()) != 1 or len(fields) != 3 or fields[:2] != [expected, "ssh-ed25519"]:
+        raise ValueError("host pin")
+    host_key_blob(fields[2])
+    return host, user, port, identity, known_path
+
+
+def ssh_command(folder, executable=SSH):
+    host, user, port, identity, known = config(folder)
+    return [executable, "-F", "/dev/null", "-T", "-o", "BatchMode=yes",
+            "-o", "StrictHostKeyChecking=yes", "-o", "UpdateHostKeys=no",
+            "-o", "VerifyHostKeyDNS=no", "-o", "GlobalKnownHostsFile=/dev/null",
+            "-o", f"UserKnownHostsFile={known}", "-o", "HostKeyAlgorithms=ssh-ed25519",
+            "-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none", "-i", str(identity),
+            "-o", "PasswordAuthentication=no", "-o", "KbdInteractiveAuthentication=no",
+            "-o", "NumberOfPasswordPrompts=0", "-o", "ClearAllForwardings=yes",
+            "-o", "ForwardAgent=no", "-o", "ForwardX11=no", "-o", "RequestTTY=no",
+            "-o", "PermitLocalCommand=no", "-o", "ControlMaster=no", "-o", "ControlPath=none",
+            "-o", "ProxyCommand=none", "-o", "ProxyJump=none", "-o", "CanonicalizeHostname=no",
+            "-o", "ConnectionAttempts=1", "-o", "ConnectTimeout=5", "-o", "LogLevel=ERROR",
+            "-p", str(port), "-l", user, "--", host, MARKER]
+
+
+def exchange(command, request, *, timeout=10):
+    """Bound stdin, combined stdout/stderr and elapsed time. Never echo SSH logs."""
+    raw = encode(request)
+    process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}, start_new_session=True)
+    stdout = bytearray()
+    total = 0
+    sent = 0
+    deadline = time.monotonic() + timeout
+    try:
+        with selectors.DefaultSelector() as sel:
+            for stream in (process.stdin, process.stdout, process.stderr):
+                os.set_blocking(stream.fileno(), False)
+                sel.register(stream, selectors.EVENT_WRITE if stream is process.stdin else selectors.EVENT_READ)
+            while sel.get_map():
+                if time.monotonic() >= deadline:
+                    raise TimeoutError
+                for key, events in sel.select(min(.1, max(0, deadline-time.monotonic()))):
+                    if key.fileobj is process.stdin:
+                        try:
+                            sent += os.write(key.fd, raw[sent:])
+                        except BrokenPipeError:
+                            raise ValueError("transport unavailable")
+                        if sent == len(raw):
+                            sel.unregister(key.fileobj)
+                            process.stdin.close()
+                        continue
+                    data = os.read(key.fd, min(4096, MAX-total+1))
+                    if not data:
+                        sel.unregister(key.fileobj)
+                        continue
+                    total += len(data)
+                    if total > MAX:
+                        raise ValueError("response size")
+                    if key.fileobj is process.stdout:
+                        stdout.extend(data)
+            while process.poll() is None:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError
+                time.sleep(.01)
+        if process.returncode or not stdout.endswith(b"\n"):
+            raise ValueError("transport unavailable")
+        return validate_response(parse(bytes(stdout)), request)
+    finally:
+        if process.poll() is None:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        process.wait(timeout=2)
+        for stream in (process.stdin, process.stdout, process.stderr):
+            stream.close()
+
+
+def cli_request(args, raw=b""):
+    if args == ["discover"]:
+        value = {"version":1, "operation":"discover"}
+    elif args == ["submit"]:
+        data = parse(raw)
+        if not exact(data, {"repoAlias", "task", "requestId"}):
+            raise ValueError("request")
+        value = {"version":1, "operation":"submit_dev_job", **data}
+    elif len(args) == 2 and args[0] in ("status", "cancel"):
+        value = {"version":1,"operation":{"status":"job_status","cancel":"cancel_job"}[args[0]],"jobId":args[1]}
+    else:
+        raise ValueError("request")
+    return validate_request(value)
+
+
+def main():
+    try:
+        args = sys.argv[1:]
+        raw = sys.stdin.buffer.read(MAX+1) if args == ["submit"] else b""
+        request = cli_request(args, raw)
+        # No environment-controlled transport folder, executable, user or host.
+        folder = Path(pwd.getpwuid(os.getuid()).pw_dir) / ".config/faceboard/dev-remote"
+        response = exchange(ssh_command(folder), request)
+        print(json.dumps(public_response(response), separators=(",", ":")))
+        return 0
+    except Exception:
+        print('{"ok":false,"code":"unavailable"}')
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
