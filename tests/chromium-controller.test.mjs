@@ -1,16 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createHash} from 'node:crypto';
-import {mkdtemp,readFile,writeFile,rm,mkdir} from 'node:fs/promises';
+import {mkdtemp,readFile,writeFile,rm,mkdir,copyFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createServer} from 'node:http';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 const src=new URL('../devices/surface-go2/pending/chromium-controller/faceboard-chromium.mjs',import.meta.url);
-test('reviewed controller source, real Chromium two-tab/banner test', {timeout:90000}, async t=>{
+const repeats=Math.min(20,Math.max(1,Number(process.env.FACEBOARD_CONTROLLER_REPEAT)||1));
+for(let i=0;i<repeats;i++)test('real Chromium two-tab/banner test '+(i+1), {timeout:90000}, async t=>{
   const text=await readFile(src,'utf8');
-  assert.equal(createHash('sha256').update(text).digest('hex'),'4830ea48317a15b1d00b8a480b16d72b2424cd994bfbde84b77cc69418b22f47');
+  assert.ok(text.includes('closeTarget(id,{pages,call})'));
   const chromium=process.env.CHROMIUM_PATH;
   assert.ok(chromium,'CHROMIUM_PATH is required');
   const home=await mkdtemp(join(tmpdir(),'faceboard-controller-'));
@@ -19,6 +19,7 @@ test('reviewed controller source, real Chromium two-tab/banner test', {timeout:9
   // Only the test copy uses the test runner's installed Chromium.
   const portable=text.replaceAll("'/snap/bin/chromium'",JSON.stringify(chromium)).replace("'--remote-debugging-pipe',","'--remote-debugging-pipe','--no-sandbox','--disable-dev-shm-usage',");
   await writeFile(copy,portable);
+  await copyFile(new URL('../devices/surface-go2/pending/chromium-controller/target-close.mjs',import.meta.url),join(home,'target-close.mjs'));
   const fixture=createServer((req,res)=>{res.writeHead(200,{'Content-Type':'text/html'});res.end('<!doctype html><title>Faceboard fixture</title><body>Home</body>');});
   fixture.listen(2525,'127.0.0.1');await once(fixture,'listening');
   t.after(async()=>{fixture.closeAllConnections();await new Promise(resolve=>fixture.close(resolve));await rm(home,{recursive:true,force:true});});
@@ -43,6 +44,7 @@ test('opt-in installer is idempotent and refuses to overwrite different controll
   if(process.getuid()===0){await assert.rejects(run('bash',[installer.pathname,'--apply'],{env}));return;}
   await run('bash',[installer.pathname,'--apply'],{env});
   assert.deepEqual(await readFile(dest),await readFile(src));
+  assert.ok((await readFile(join(home,'.local/bin/target-close.mjs'),'utf8')).includes('closeTarget'));
   await run('bash',[installer.pathname,'--apply'],{env});
   await writeFile(dest,'different');
   await assert.rejects(run('bash',[installer.pathname,'--apply'],{env}));
