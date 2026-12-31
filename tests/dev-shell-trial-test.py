@@ -63,8 +63,9 @@ if __name__=="__main__":
     if "--actual" in sys.argv:
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);_,source,a,c=fixture(root)
-            cli=["node",str(ROOT/"bin/faceboard-setup.mjs"),"dev-shell","trial","--approval",str(root/"approval.json"),"--candidate",str(root/"candidate.json"),"--source",str(source),"--apply"]
+            cli=["node",str(ROOT/"bin/faceboard-setup.mjs"),"dev-shell","trial","--approval",str(root/"approval.json"),"--source",str(source),"--candidate",str(root/"candidate.json"),"--apply"]
             p=subprocess.run(cli,capture_output=True)
+            assert p.stdout, {"returncode":p.returncode,"stdoutPresent":bool(p.stdout),"stderrPresent":bool(p.stderr)}
             result=json.loads(p.stdout)
             assert p.returncode==0 and result["status"]=="verified" and result["changedPaths"]==a["files"],result
             # Source is unchanged; exact actual check fails for validly approved invalid syntax.
