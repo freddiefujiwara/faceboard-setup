@@ -212,3 +212,8 @@ On Surface, Gemini can search Google and open a requested website using
 the existing browser helper. Search needs a supported Google account
 and quota. Set FACEBOARD_GEMINI_SEARCH=0 in the voice service environment
 to disable search without disabling the local Faceboard tools.
+
+## Optional local capability helper
+
+See [local capabilities](common/capabilities/README.md). It is opt-in;
+older browser controllers are not changed or accessed.
