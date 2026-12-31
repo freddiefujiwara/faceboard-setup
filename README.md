@@ -22,7 +22,7 @@ Start once from a fresh Ubuntu user account with an internet connection.
 Download the release installer and run it:
 
 ```sh
-curl -fsSL -o faceboard-install.sh https://raw.githubusercontent.com/freddiefujiwara/faceboard-setup/v0.1.15/install.sh
+curl -fsSL -o faceboard-install.sh https://raw.githubusercontent.com/freddiefujiwara/faceboard-setup/v0.1.16/install.sh
 bash faceboard-install.sh --apply
 ```
 
@@ -188,7 +188,7 @@ by the default setup. A real-device test is still required.
 
 Keep the existing Muse service. The independently published
 [faceboard-gemini](https://github.com/freddiefujiwara/faceboard-gemini)
-package is pinned to version 0.1.6 in `common/versions.env`.
+package is pinned to version 0.1.8 in `common/versions.env`.
 Use Node.js 24 from mise. On the desktop install `pulseaudio-utils`
 if `parec` and `pacat` are missing.
 
@@ -196,7 +196,7 @@ End any active voice call and select Muse before installing or updating.
 Save a copy of the previous voice package directory for rollback.
 
 ```sh
-npm install --prefix ~/.local/share/faceboard-voice --ignore-scripts --save-exact faceboard-gemini@0.1.6
+npm install --prefix ~/.local/share/faceboard-voice --ignore-scripts --save-exact faceboard-gemini@0.1.8
 faceboard-setup voice --apply
 ```
 
@@ -223,7 +223,7 @@ older browser controllers are not changed or accessed.
 ### Upgrade the reviewed Surface controller
 
 Keep Muse selected and end the current call. The following commands
-use the installed 0.1.15 package and do not restart any service:
+use the installed 0.1.16 package and do not restart any service:
 
 ```sh
 faceboard-setup capabilities --apply
