@@ -1,5 +1,8 @@
 import importlib.util
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 import tempfile
 import unittest
@@ -77,6 +80,52 @@ class DesktopInstall(unittest.TestCase):
                 self.assertFalse((home / rel).exists())
             self.assertEqual(unit.read_bytes(), before)
             cfg.apply(home)   # retry is safe
+
+    def test_actual_configure_private_parent_under_umask_002(self):
+        for existing in (False, True):
+            with self.subTest(existing=existing), tempfile.TemporaryDirectory() as directory:
+                home = Path(directory)
+                unit = base(home)
+                config = home / ".config/faceboard"
+                if existing:
+                    config.mkdir(mode=0o700)
+                    config.chmod(0o775)
+                    (config / "operator-note").write_text("keep")
+                env = {**os.environ, "HOME": str(home)}
+                entry = [sys.executable, "-B", str(ROOT / "common/desktop/configure.py")]
+                def run(action):
+                    return subprocess.run(entry + [action], env=env, umask=0o002,
+                                          capture_output=True, timeout=10)
+                before = unit.read_bytes()
+                self.assertEqual(run("check").returncode, 0)
+                self.assertEqual(config.exists(), existing)
+                result = run("apply")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(config.stat().st_mode & 0o777, 0o775 if existing else 0o700)
+                self.assertEqual((config / "waybar").stat().st_mode & 0o777, 0o700)
+                self.assertEqual((config / "waybar/config.json").stat().st_mode & 0o777, 0o600)
+                self.assertEqual(unit.read_bytes(), before)
+                if existing:
+                    self.assertEqual((config / "operator-note").read_text(), "keep")
+                self.assertEqual(run("rollback").returncode, 0)
+                self.assertEqual(config.stat().st_mode & 0o777, 0o775 if existing else 0o700)
+
+    def test_actual_configure_refuses_symlink_parent(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            base(home)
+            target = home / "other"
+            target.mkdir()
+            config = home / ".config/faceboard"
+            config.symlink_to(target, target_is_directory=True)
+            result = subprocess.run(
+                [sys.executable, "-B", str(ROOT / "common/desktop/configure.py"), "apply"],
+                env={**os.environ, "HOME": str(home)}, umask=0o002,
+                capture_output=True, timeout=10)
+            self.assertEqual(result.returncode, 2)
+            self.assertTrue(config.is_symlink())
+            self.assertEqual(list(target.iterdir()), [])
+            self.assertFalse((home / ".config/labwc").exists())
 
     def test_existing_file_and_mode_preserved(self):
         with tempfile.TemporaryDirectory() as directory:

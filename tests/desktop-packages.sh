@@ -2,6 +2,7 @@
 # Package-manager and systemd boundaries are simulated in this CI test;
 # the installer itself writes real files to a temporary home.
 set -euo pipefail
+umask 002
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -84,6 +85,7 @@ window.titlebar.padding.width: 4
 THEME
 cmp "$tmp/expected-theme" "$HOME/.config/labwc/themerc-override"
 test -f "$HOME/.config/faceboard/waybar/config.json"
+[[ "$(stat -c %a "$HOME/.config/faceboard")" == 700 ]]
 [[ "$(cat "$HOME/.config/faceboard/kiosk-mode.json")" == '{"kiosk":true}' ]]
 if node bin/faceboard-setup.mjs desktop --apply; then exit 1; fi
 test "$(grep -c 'snap install chromium' "$tmp/admin.log")" == 1
