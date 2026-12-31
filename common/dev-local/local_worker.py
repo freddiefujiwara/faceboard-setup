@@ -1,0 +1,317 @@
+#!/usr/bin/python3 -I
+"""Operator-approved local README preparation worker; never publishes or executes repo code."""
+import argparse
+import hashlib
+import json
+import os
+import pwd
+import re
+import shutil
+import signal
+import stat
+import sys
+import tempfile
+import time
+import uuid
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+ROOT = Path(__file__).resolve().parents[1]
+for module in ("dev-jobs", "dev-trial", "dev-model"):
+    sys.path.insert(0, str(ROOT/module))
+from worker import Jobs, ALIAS, is_id, safe_directory, serve, read_private
+from trial import approve, prepare_trial
+from run_trial import private_read
+from model_loop import GeminiTransport
+from pr_contract import validate, canonical
+
+MODE = "local-readme"
+SOCKET = "faceboard-dev-local-jobs.sock"
+ACCEPTED = "Approved README trial accepted."
+AWAITING = "README proposal verified; awaiting operator review. No GitHub write."
+TERMINAL = {"awaiting_review","failed","cancelled","timed_out","interrupted"}
+SUMMARIES = {"queued": ACCEPTED, "running": ACCEPTED, "awaiting_review": AWAITING,
+             "failed": "README trial failed.", "cancelled": "README trial cancelled.",
+             "timed_out": "README trial time limit exceeded.",
+             "interrupted": "Worker restarted before completion."}
+
+
+def validate_approval(data):
+    keys = {"version","mode","repoAlias","repo","branch","baseSha","task","path",
+            "allowPublicFetch","allowModelRead","allowModelCost"}
+    if (type(data) is not dict or set(data) != keys or data["mode"] != MODE or
+            not isinstance(data["repoAlias"],str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,47}",data["repoAlias"]) or
+            not isinstance(data["task"],str) or data["task"].strip()!=data["task"] or
+            any(ord(c)<32 or ord(c)==127 for c in data["task"]) or
+            data["allowModelCost"] is not True):
+        raise ValueError("not approved")
+    # Validates all repository/base/path/task/public/model fields.
+    trial_approval(data,str(uuid.uuid4()))
+    return dict(data)
+
+
+def trial_approval(approval, job):
+    return approve({k:approval[k] for k in ("version","repo","branch","baseSha","task","path",
+                                            "allowPublicFetch","allowModelRead")} | {"jobId":job})
+
+
+def secure_write(path, data):
+    fd = os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+    with os.fdopen(fd,"wb") as f:
+        f.write(data); f.flush(); os.fsync(f.fileno())
+
+
+def sync_dir(path):
+    fd=os.open(path,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+    try: os.fsync(fd)
+    finally: os.close(fd)
+
+
+def model_transport(directory, factory=GeminiTransport, *, use_existing=False, existing_path=None):
+    directory = safe_directory(directory)
+    cfg = json.loads(private_read(directory/"model.json",1024))
+    if (type(cfg) is not dict or set(cfg)!={"version","model"} or
+            type(cfg["version"]) is not int or cfg["version"]!=1):
+        raise ValueError("invalid config")
+    if use_existing:
+        if os.path.lexists(directory/"api-key"):
+            raise ValueError("ambiguous credential")
+        # Operator opt-in only, fixed passwd-home config; no env/path override
+        # in CLI. existing_path is an internal synthetic test injection only.
+        filename=existing_path or Path(pwd.getpwuid(os.getuid()).pw_dir)/".config/faceboard/gemini-key.json"
+        for parent in (filename.parent,filename.parent.parent):
+            info=parent.lstat()
+            if not stat.S_ISDIR(info.st_mode) or info.st_uid!=os.getuid() or info.st_mode&0o022:
+                raise ValueError("unsafe existing key directory")
+        value=json.loads(private_read(filename,1024))
+        if type(value) is not dict or set(value)!={"apiKey"}:
+            raise ValueError("invalid existing key")
+        key=value["apiKey"]
+    else:
+        key=private_read(directory/"api-key",512).decode("ascii").strip()
+    if not isinstance(key,str) or not re.fullmatch(r"[A-Za-z0-9_-]{16,256}",key):
+        raise ValueError("invalid key")
+    return factory(cfg["model"],key)
+
+
+def approval_marker(approval):
+    return hashlib.sha256(canonical(approval)).hexdigest().encode("ascii")+b"\n"
+
+
+def prepare_state(state,approval):
+    marker=state/".local-readme"
+    artifacts=state/"local-artifacts"
+    if os.path.lexists(state/".pipeline-fixture") or os.path.lexists(state/"artifacts"):
+        raise ValueError("separate state required")
+    if not os.path.lexists(marker):
+        if any(state.glob("*.json")) or os.path.lexists(artifacts):
+            raise ValueError("separate state required")
+        secure_write(marker,approval_marker(approval))
+        sync_dir(state)
+    if private_read(marker,128)!=approval_marker(approval):
+        raise ValueError("approval changed; separate state required")
+    artifacts.mkdir(mode=0o700,exist_ok=True)
+    safe_directory(artifacts)
+    sync_dir(state)
+    return artifacts
+
+
+def validate_result(folder, approval, job, result):
+    a=trial_approval(approval,job)
+    if (type(result) is not dict or set(result)!={"ok","status","proposal","bundleSha256","prUrl"} or
+            result["ok"] is not True or result["status"]!="awaiting_operator_review" or result["prUrl"] is not None):
+        raise ValueError("invalid result")
+    p=result["proposal"]
+    if type(p) is not dict or p.get("jobId")!=job or p.get("repository")!=a["repo"] or p.get("baseSha")!=a["baseSha"]:
+        raise ValueError("invalid proposal")
+    # Integrity validation only. prepare_trial already verifies actual Git
+    # object/tree/diff/README before returning. No publication approval occurs here.
+    validate(p,p.get("digest"),registered_repo=a["repo"],actual_base=a["baseSha"],actual_commit=p.get("commitSha"),
+             actual_paths=["README.md"],actual_tests=True)
+    bundle=private_read(folder/(job+".bundle"),1048576)
+    if not bundle or hashlib.sha256(bundle).hexdigest()!=result["bundleSha256"]:
+        raise ValueError("bundle changed")
+    return a
+
+
+class LocalJobs(Jobs):
+    def __init__(self,state,approval,*,generate,prepare=prepare_trial,timeout=120):
+        approved=validate_approval(approval)
+        state=safe_directory(state,create=True)
+        self.artifacts=prepare_state(state,approved)
+        self.generate=generate
+        self.prepare=prepare
+        super().__init__(state,approved,timeout=timeout,mode=MODE,terminal=TERMINAL,max_jobs=1,accepted_summary=ACCEPTED)
+        self.reconcile()
+
+    def artifact(self,job,result=None):
+        if not is_id(job):
+            raise ValueError("invalid job")
+        folder=safe_directory(self.artifacts/job)
+        if sorted(p.name for p in folder.iterdir())!=sorted([job+".bundle","approval.json","proposal.json"]):
+            raise ValueError("invalid artifact")
+        stored=json.loads(private_read(folder/"approval.json",8192))
+        if stored!=trial_approval(self.approval,job):
+            raise ValueError("approval changed")
+        result=json.loads(private_read(folder/"proposal.json",8192))
+        validate_result(folder,self.approval,job,result)
+        return result
+
+    def remove_artifact(self,job):
+        if not is_id(job):
+            raise ValueError("invalid job")
+        folder=self.artifacts/job
+        if os.path.lexists(folder):
+            safe_directory(folder)
+            shutil.rmtree(folder)
+            sync_dir(self.artifacts)
+
+    def reconcile(self):
+        for folder in self.artifacts.iterdir():
+            if folder.name.startswith(".stage-"):
+                safe_directory(folder); shutil.rmtree(folder)
+            elif is_id(folder.name) and folder.name in self.jobs:
+                if self.jobs[folder.name]["status"]!="awaiting_review":
+                    self.remove_artifact(folder.name)
+            else:
+                raise ValueError("unknown artifact")
+        for job,info in self.jobs.items():
+            if info["summary"]!=SUMMARIES[info["status"]]:
+                raise ValueError("invalid job summary")
+            if info["status"]=="awaiting_review":
+                self.artifact(job)
+        sync_dir(self.artifacts)
+
+    def shutdown(self):
+        # Give active Git/model operations bounded time to observe cancellation;
+        # do not abandon a live Git subprocess on normal service stop.
+        with self.lock:
+            for event in self.cancel.values():
+                event.set()
+            threads=list(self.threads)
+        deadline=time.monotonic()+25
+        for thread in threads:
+            thread.join(max(0,deadline-time.monotonic()))
+
+    def execute(self,job_id,event):
+        with self.lock:
+            job=self.jobs[job_id]
+            job["status"]="running"
+            self.save(job)
+        deadline=time.monotonic()+self.timeout
+        def stopped():
+            return event.is_set() or time.monotonic()>=deadline
+        status="failed"
+        try:
+            if stopped():
+                raise ValueError("cancelled")
+            final=self.artifacts/job_id
+            if os.path.lexists(final):
+                raise ValueError("artifact exists")
+            with tempfile.TemporaryDirectory(prefix=".stage-",dir=self.artifacts) as folder:
+                stage=Path(folder)
+                approval=trial_approval(self.approval,job_id)
+                # prepare_trial uses fixed git + bounded model transport only.
+                result=self.prepare(stage,approval,generate=self.generate,cancel=stopped)
+                validate_result(stage,self.approval,job_id,result)
+                if stopped():
+                    raise ValueError("cancelled")
+                secure_write(stage/"approval.json",canonical(approval)+b"\n")
+                secure_write(stage/"proposal.json",canonical(result)+b"\n")
+                sync_dir(stage)
+                if sorted(p.name for p in stage.iterdir())!=sorted([job_id+".bundle","approval.json","proposal.json"]):
+                    raise ValueError("unexpected artifact")
+                if stopped():
+                    raise ValueError("cancelled")
+                os.rename(stage,final); sync_dir(self.artifacts)
+            status="awaiting_review"
+        except Exception:
+            pass
+        with self.lock:
+            if event.is_set():
+                status="cancelled"
+            elif time.monotonic()>=deadline:
+                status="timed_out"
+            if status!="awaiting_review":
+                try: self.remove_artifact(job_id)
+                except Exception: status="failed"
+            job["status"],job["summary"]=status,SUMMARIES[status]
+            self.save(job)
+            self.active=None
+            self.cancel.pop(job_id,None)
+
+
+def operator_review(state,approval,job):
+    """Read-only local metadata/hash review. Independent remote review is separate."""
+    if not is_id(job):
+        raise ValueError("invalid job")
+    state=safe_directory(state)
+    if private_read(state/".local-readme",128)!=approval_marker(approval):
+        raise ValueError("approval changed")
+    record=json.loads(private_read(state/(job+".json"),8192))
+    if (type(record) is not dict or record.get("jobId")!=job or record.get("repoAlias")!=approval["repoAlias"] or
+            record.get("status")!="awaiting_review" or record.get("summary")!=AWAITING or record.get("prUrl") is not None):
+        raise ValueError("not verified")
+    folder=safe_directory(safe_directory(state/"local-artifacts")/job)
+    if sorted(p.name for p in folder.iterdir())!=sorted([job+".bundle","approval.json","proposal.json"]):
+        raise ValueError("invalid artifact")
+    result=json.loads(private_read(folder/"proposal.json",8192))
+    a=validate_result(folder,approval,job,result)
+    if json.loads(private_read(folder/"approval.json",8192))!=a:
+        raise ValueError("approval changed")
+    return result
+
+
+def main(argv=None):
+    argv=sys.argv[1:] if argv is None else argv
+    if argv and argv[0]=="review":
+        parser=argparse.ArgumentParser()
+        parser.add_argument("job_id")
+        parser.add_argument("--state",required=True,type=Path)
+        parser.add_argument("--approval",required=True,type=Path)
+        args=parser.parse_args(argv[1:])
+        try:
+            if os.getuid()==0: raise ValueError("unprivileged required")
+            approval=validate_approval(json.loads(private_read(args.approval,8192)))
+            print(json.dumps(operator_review(args.state,approval,args.job_id),separators=(",",":"),ensure_ascii=True))
+            return 0
+        except Exception:
+            print('{"ok":false,"code":"unavailable"}')
+            return 1
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--state",required=True,type=Path)
+    parser.add_argument("--approval",required=True,type=Path)
+    parser.add_argument("--model-directory",required=True,type=Path)
+    parser.add_argument("--use-existing-gemini-key",action="store_true")
+    parser.add_argument("--socket",type=Path,default=Path(os.environ.get("XDG_RUNTIME_DIR",f"/run/user/{os.getuid()}"))/SOCKET)
+    args=parser.parse_args(argv)
+    import fcntl
+    lock_fd=None
+    jobs=None
+    try:
+        if os.getuid()==0 or args.socket.name!=SOCKET:
+            raise ValueError("unprivileged separate socket required")
+        safe_directory(args.state,create=True)
+        lock_fd=os.open(args.state/".worker.lock",os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW|os.O_NONBLOCK,0o600)
+        info=os.fstat(lock_fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid!=os.getuid() or info.st_mode&0o077:
+            raise ValueError("unsafe lock")
+        fcntl.flock(lock_fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        approval=validate_approval(json.loads(private_read(args.approval,8192)))
+        generate=model_transport(args.model_directory,use_existing=args.use_existing_gemini_key)
+        def stop(*_): raise KeyboardInterrupt
+        signal.signal(signal.SIGTERM,stop)
+        jobs=LocalJobs(args.state,approval,generate=generate)
+        serve(args.socket,jobs)
+    except KeyboardInterrupt:
+        return 0
+    except Exception:
+        print("Local README worker unavailable.",file=sys.stderr)
+        return 1
+    finally:
+        if jobs is not None: jobs.shutdown()
+        if lock_fd is not None: os.close(lock_fd)
+    return 0
+
+if __name__=="__main__":
+    sys.exit(main())

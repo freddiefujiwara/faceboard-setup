@@ -101,12 +101,20 @@ def fixture(workdir, cancel, deadline):
 
 
 class Jobs:
-    def __init__(self, state, approval, *, timeout=30, run=fixture, pipeline=False):
+    def __init__(self, state, approval, *, timeout=30, run=fixture, pipeline=False, mode="fixture", terminal=None, max_jobs=MAX_JOBS, accepted_summary="Approved fixture accepted."):
         self.state = safe_directory(state, create=True)
         self.approval = approval
         self.timeout = timeout
         self.run = run
         self.pipeline = pipeline
+        self.mode = mode
+        self.terminal = TERMINAL if terminal is None else terminal
+        self.max_jobs = max_jobs
+        self.accepted_summary = accepted_summary
+        if mode not in {"fixture", "local-readme"} or pipeline and mode != "fixture":
+            raise ValueError("invalid mode")
+        if mode == "fixture" and os.path.lexists(self.state / ".local-readme"):
+            raise ValueError("local state requires local worker")
         # Lazy import so legacy standalone installation remains functional.
         if pipeline:
             import pipeline_fixture
@@ -119,7 +127,7 @@ class Jobs:
         self.active = None
         self.threads = []
         for path in sorted(self.state.glob("*.json")):
-            if len(self.jobs) >= MAX_JOBS:
+            if len(self.jobs) >= self.max_jobs:
                 raise ValueError("state limit")
             job = read_private(path)
             if not exact(job, {"jobId", "requestId", "repoAlias", "status", "summary", "prUrl"}):
@@ -127,9 +135,9 @@ class Jobs:
             if (not is_id(job["jobId"]) or not is_id(job["requestId"]) or
                     path.name != job["jobId"] + ".json" or job["repoAlias"] != approval["repoAlias"] or
                     not isinstance(job["summary"], str) or len(job["summary"]) > 200 or job["prUrl"] is not None or
-                    job["status"] not in TERMINAL | {"queued", "running"}):
+                    job["status"] not in self.terminal | {"queued", "running"}):
                 raise ValueError("invalid state")
-            if job["status"] not in TERMINAL:
+            if job["status"] not in self.terminal:
                 job["status"] = "interrupted"
                 job["summary"] = "Worker restarted before completion."
                 self.save(job)
@@ -159,7 +167,7 @@ class Jobs:
         op = request.get("operation")
         with self.lock:
             if op == "discover" and exact(request, {"version", "operation"}):
-                return ok(capabilities=["submit_dev_job", "job_status", "cancel_job"], mode="fixture")
+                return ok(capabilities=["submit_dev_job", "job_status", "cancel_job"], mode=self.mode)
             if op == "submit_dev_job" and exact(request, {"version", "operation", "repoAlias", "task", "requestId"}):
                 if (request["repoAlias"] != self.approval["repoAlias"] or request["task"] != self.approval["task"] or
                         not is_id(request["requestId"])):
@@ -169,11 +177,11 @@ class Jobs:
                         return ok(job=public(job))
                 if self.active is not None:
                     return rejected("busy")
-                if len(self.jobs) >= MAX_JOBS:
+                if len(self.jobs) >= self.max_jobs:
                     return rejected("state_limit")
                 job_id = str(uuid.uuid4())
                 job = {"jobId": job_id, "requestId": request["requestId"], "repoAlias": self.approval["repoAlias"],
-                       "status": "queued", "summary": "Approved fixture accepted.", "prUrl": None}
+                       "status": "queued", "summary": self.accepted_summary, "prUrl": None}
                 self.save(job)
                 self.jobs[job_id] = job
                 event = threading.Event()
