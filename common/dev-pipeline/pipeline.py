@@ -4,6 +4,7 @@ import os
 import re
 import stat
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 import sys
 ROOT=Path(__file__).resolve().parents[1]
@@ -34,10 +35,9 @@ def build_fixture(state, *, task, job_id, generate, cancel=lambda:False):
                       changed_paths=["README.md"],tests_passed=True)
     return {"ok":True,"status":"awaiting_fixture_approval","proposal":proposed,"prUrl":None}
 
-def fixture_publish(state, *, proposed, approved_digest, registered_repo=FIXTURE_REPO):
-    """Real local Git push into a fresh disposable bare fixture only.
-    Production GitHub writer deliberately absent. No real PR URL returned.
-    """
+@contextmanager
+def checked_fixture(state, *, proposed, approved_digest, registered_repo=FIXTURE_REPO):
+    """Validate bundle identity, exact diff and tests; never create a remote ref."""
     private_dir(state)
     if registered_repo!=FIXTURE_REPO or type(proposed) is not dict:
         raise ValueError("not_approved")
@@ -46,7 +46,7 @@ def fixture_publish(state, *, proposed, approved_digest, registered_repo=FIXTURE
         raise ValueError("not_approved")
     bundle=state/(job+".bundle")
     data=read_file(bundle,1024*1024)
-    with tempfile.TemporaryDirectory(prefix="publish-",dir=state) as folder:
+    with tempfile.TemporaryDirectory(prefix="verify-",dir=state) as folder:
         root=Path(folder);home=root/"home";home.mkdir(mode=0o700)
         private_bundle=root/"fixture.bundle";private_bundle.write_bytes(data)
         checkout=root/"checkout"
@@ -60,6 +60,22 @@ def fixture_publish(state, *, proposed, approved_digest, registered_repo=FIXTURE
                 git(checkout,home,"show",commit+":README.md")==EXPECTED.encode() and
                 git(checkout,home,"rev-parse",commit+"^").strip().decode("ascii")==base)
         validate(proposed,approved_digest,registered_repo=registered_repo,actual_base=base,actual_commit=commit,actual_paths=paths,actual_tests=passed)
+        yield root,home,checkout,branch,base,commit
+
+
+def verify_fixture(state, *, proposed):
+    """Integrity check only; this does NOT authorize publication."""
+    if type(proposed) is not dict:
+        raise ValueError("not_approved")
+    with checked_fixture(state,proposed=proposed,approved_digest=proposed.get("digest")):
+        return True
+
+
+def fixture_publish(state, *, proposed, approved_digest, registered_repo=FIXTURE_REPO):
+    """Real local Git push into a fresh disposable bare fixture only.
+    Production GitHub writer deliberately absent. No real PR URL returned.
+    """
+    with checked_fixture(state,proposed=proposed,approved_digest=approved_digest,registered_repo=registered_repo) as (root,home,checkout,branch,base,commit):
         # Fixed local bare repo and ref creation only. No real external destination.
         bare=root/"bare";git(root,home,"init","--bare","--initial-branch=main","--template=",str(bare))
         git(checkout,home,"push",str(bare),base+":refs/heads/main")
