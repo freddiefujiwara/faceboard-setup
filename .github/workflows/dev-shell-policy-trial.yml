@@ -1,0 +1,28 @@
+name: Disposable Ubuntu 24.04 stock AppArmor policy trial
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: python3 -B tests/dev-shell-policy-audit-test.py -v
+      - run: npm test
+      - run: node bin/faceboard-setup.mjs dev-shell policy-audit
+      - name: Verify audit is shipped but privileged CI script is not
+        run: |
+          npm pack --dry-run --json > "$RUNNER_TEMP/packed.json"
+          node -e 'const x=require(process.argv[1])[0].files.map(f=>f.path); if(!x.includes("common/dev-shell/policy_audit.py")||!x.includes("common/dev-shell/POLICY.md")||x.some(p=>p.startsWith(".github/"))) process.exit(1)' "$RUNNER_TEMP/packed.json"
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends bubblewrap apparmor-profiles
+      - run: /usr/bin/python3 -I -B common/dev-shell/policy_audit.py
+      - name: Exact stock profile add-only trial with strict nested-userns denial
+        env:
+          FACEBOARD_DISPOSABLE_POLICY_CI: "1"
+        run: /usr/bin/python3 -I -B .github/ci/policy_trial.py

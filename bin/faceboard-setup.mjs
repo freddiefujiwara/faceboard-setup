@@ -13,7 +13,7 @@ const help = `Usage: faceboard-setup bootstrap [--dry-run|--apply]
        faceboard-setup dev-jobs [--dry-run|--apply]
        faceboard-setup dev-pipeline [--dry-run|--apply]
        faceboard-setup dev-local [--dry-run|--apply]
-       faceboard-setup dev-shell probe
+       faceboard-setup dev-shell probe|policy-audit
        faceboard-setup desktop [--dry-run|--apply]
        faceboard-setup surface-go2 [--dry-run|--apply]
        faceboard-setup --list
@@ -36,9 +36,37 @@ function main() {
     console.log(readFileSync(join(root,'devices',args[1],'README.md'),'utf8')); return 0;
   }
   if (args[0] === 'dev-shell') {
-    if (args.length !== 2 || args[1] !== 'probe' || process.platform !== 'linux') {
-      console.error('Usage: faceboard-setup dev-shell probe (Linux only)');
+    if (args.length !== 2 || !['probe','policy-audit'].includes(args[1]) || process.platform !== 'linux') {
+      console.error('Usage: faceboard-setup dev-shell probe|policy-audit (Linux only)');
       return 2;
+    }
+    if (args[1] === 'policy-audit') {
+      const result = spawnSync('/usr/bin/python3',['-I','-B',join(root,'common','dev-shell','policy_audit.py')],{
+        cwd:'/',env:{PATH:'/usr/bin:/bin',LANG:'C',LC_ALL:'C'},
+        stdio:['ignore','pipe','ignore'],encoding:'utf8',timeout:20000,maxBuffer:8192,killSignal:'SIGKILL'
+      });
+      const fail=()=>{console.log('{"ok":false,"code":"audit_unavailable"}');return 1;};
+      const keys=(value,names)=>value!==null&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).sort().join(',')===names.split(',').sort().join(',');
+      const statuses=['present','missing','unsafe','unknown'];
+      const metadata=(value,binary=false)=>keys(value,'state,rootOwned,safeMode,setuid,sha256'+(binary?',fileCapabilities':''))&&statuses.includes(value.state)&&
+        ['rootOwned','safeMode','setuid'].every(k=>value[k]===null||typeof value[k]==='boolean')&&
+        (value.sha256===null||typeof value.sha256==='string'&&/^[a-f0-9]{64}$/.test(value.sha256))&&
+        (!binary||['present','absent','unknown'].includes(value.fileCapabilities));
+      const toggles=['enabled','disabled','unknown'];
+      const modes=['enforce','complain','kill','unconfined','prompt','absent','unknown'];
+      const packageMeta=value=>keys(value,'state,version')&&['installed','missing','unknown'].includes(value.state)&&
+        (value.version===null||typeof value.version==='string'&&/^[0-9][A-Za-z0-9.+:~_\-]{0,127}$/.test(value.version));
+      try{
+        if(result.error||result.status!==0)return fail();
+        const a=JSON.parse(result.stdout);
+        if(!keys(a,'version,bwrap,kernel,packages,profiles,profileMatch,loaded')||a.version!==1||!metadata(a.bwrap,true)||
+          !keys(a.kernel,'apparmor,restrictUnprivilegedUserns')||!Object.values(a.kernel).every(v=>toggles.includes(v))||
+          !keys(a.packages,'bubblewrap,apparmor,apparmor-profiles')||!Object.values(a.packages).every(packageMeta)||
+          !keys(a.profiles,'packaged,installed,localBwrap,localPayload')||!Object.values(a.profiles).every(v=>metadata(v))||
+          !['identical','different','unknown'].includes(a.profileMatch)||!keys(a.loaded,'bwrap,unpriv_bwrap')||
+          !Object.values(a.loaded).every(v=>modes.includes(v)))return fail();
+        console.log(JSON.stringify(a));return 0;
+      }catch{return fail();}
     }
     const fallback = code => {
       console.log(JSON.stringify({version:1,ready:false,code,apparmor:'unknown',dependencies:{bwrap:false,git:false,prlimit:false,python3:false}}));
