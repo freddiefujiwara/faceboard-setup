@@ -272,3 +272,9 @@ device, using temporary synthetic data only. It returns a small JSON report.
 It does not install packages, start a worker, access credentials, change
 AppArmor, or run repository code. See the
 [shell isolation readiness guide](common/dev-shell/README.md).
+
+### Approved isolated shell trial
+
+This command validates an operator-approved candidate in a private, offline sandbox.
+It does not run repository code or create a commit or pull request.
+See [the shell trial guide](common/dev-shell/SHELL-TRIAL.md).

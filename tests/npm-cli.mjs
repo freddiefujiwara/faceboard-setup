@@ -141,3 +141,20 @@ test('policy audit reports only fixed metadata and refuses mutation flags',()=>{
   assert.deepEqual(readdirSync(home),[]);
  }finally{rmSync(home,{recursive:true,force:true});}
 });
+
+test('shell trial rejects extra arguments and never runs on incomplete approval',()=>{
+ const home=mkdtempSync(join(tmpdir(),'faceboard-shell-trial-cli-'));
+ try{
+  const options=['--approval',join(home,'approval.json'),'--source',join(home,'repo.git'),'--candidate',join(home,'candidate.json')];
+  assert.match(run(home,'--help').stdout,/faceboard-setup dev-shell trial/);
+  for(const args of [[],['--apply'],options.slice(0,-1),[...options,'--apply','--apply'],['--approval','relative',...options.slice(2)],[...options,'--unknown']]){
+    const result=run(home,'dev-shell','trial',...args);
+    assert.equal(result.status,2,args.join(' '));assert.equal(result.stdout,'');
+  }
+  for(const extra of [[],['--apply']]){
+    const result=run(home,'dev-shell','trial',...options,...extra);
+    assert.equal(result.status,1);assert.equal(JSON.parse(result.stdout).ok,false);assert.equal(result.stderr,'');
+  }
+  assert.deepEqual(readdirSync(home),[]);
+ }finally{rmSync(home,{recursive:true,force:true});}
+});

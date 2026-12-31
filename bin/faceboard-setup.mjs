@@ -14,6 +14,7 @@ const help = `Usage: faceboard-setup bootstrap [--dry-run|--apply]
        faceboard-setup dev-pipeline [--dry-run|--apply]
        faceboard-setup dev-local [--dry-run|--apply]
        faceboard-setup dev-shell probe|policy-audit
+       faceboard-setup dev-shell trial --approval FILE --source BARE_REPO --candidate FILE [--apply]
        faceboard-setup desktop [--dry-run|--apply]
        faceboard-setup surface-go2 [--dry-run|--apply]
        faceboard-setup --list
@@ -34,6 +35,50 @@ function main() {
   }
   if (args.length === 2 && args[0] === '--docs' && profiles.includes(args[1])) {
     console.log(readFileSync(join(root,'devices',args[1],'README.md'),'utf8')); return 0;
+  }
+  if (args[0] === 'dev-shell' && args[1] === 'trial') {
+    // Trusted local operator only: exact options, no shell, inherited secrets,
+    // model-call or remote job endpoint. Python repeats every validation.
+    const path = value => typeof value === 'string' && value.startsWith('/') &&
+      value.length <= 4096 && !/[\u0000-\u001f\u007f]/.test(value);
+    if (process.platform !== 'linux' || ![8,9].includes(args.length) ||
+        args[2] !== '--approval' || !path(args[3]) ||
+        args[4] !== '--source' || !path(args[5]) ||
+        args[6] !== '--candidate' || !path(args[7]) ||
+        (args.length === 9 && args[8] !== '--apply')) {
+      console.error('Usage: faceboard-setup dev-shell trial --approval FILE --source BARE_REPO --candidate FILE [--apply]');
+      return 2;
+    }
+    const result=spawnSync('/usr/bin/python3',['-I','-B',join(root,'common','dev-shell','shell_trial.py'),...args.slice(2)],{
+      cwd:'/',env:{PATH:'/usr/bin:/bin',LANG:'C.UTF-8',LC_ALL:'C.UTF-8'},stdio:['ignore','pipe','ignore'],
+      encoding:'utf8',timeout:360000,maxBuffer:32768,killSignal:'SIGKILL'
+    });
+    const fail=()=>{console.log('{"ok":false,"code":"trial_unavailable"}');return 1;};
+    if(result.error)return fail();
+    const exact=(v,keys)=>v!==null&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).sort().join(',')===keys;
+    const statuses=['approval_invalid','candidate_invalid','source_invalid','unprivileged_required','isolation_unavailable','runtime_unavailable','sandbox_checks_failed'];
+    const pathOk=v=>typeof v==='string'&&/^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}(\/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}){0,3}$/.test(v);
+    const checks={'readme-text':'.md','python-syntax':'.py','node-syntax':'.js','node-module-syntax':'.mjs'};
+    try {
+      const value=JSON.parse(result.stdout);
+      if(result.status===1&&exact(value,'code,ok')&&value.ok===false&&statuses.includes(value.code)){
+        console.log(JSON.stringify(value));return 1;
+      }
+      if(result.status!==0||value?.ok!==true)return fail();
+      if(args.length===8){
+        if(!exact(value,'ok,status')||value.status!=='dry_run')return fail();
+      }else{
+        if(!exact(value,'baseSha,changedPaths,checks,ok,proposalDigest,status')||value.status!=='verified'||
+          typeof value.baseSha!=='string'||!/^[0-9a-f]{40}$/.test(value.baseSha)||
+          typeof value.proposalDigest!=='string'||!/^[0-9a-f]{64}$/.test(value.proposalDigest)||
+          !Array.isArray(value.changedPaths)||!value.changedPaths.length||value.changedPaths.length>8||
+          !value.changedPaths.every(pathOk)||[...new Set(value.changedPaths)].sort().join()!==value.changedPaths.join()||
+          !Array.isArray(value.checks)||!value.checks.length||value.checks.length>8||
+          !value.checks.every(v=>exact(v,'id,path')&&Object.hasOwn(checks,v.id)&&pathOk(v.path)&&v.path.endsWith(checks[v.id]))||
+          !value.changedPaths.every(p=>value.checks.some(c=>c.path===p)))return fail();
+      }
+      console.log(JSON.stringify(value));return 0;
+    }catch{return fail();}
   }
   if (args[0] === 'dev-shell') {
     if (args.length !== 2 || !['probe','policy-audit'].includes(args[1]) || process.platform !== 'linux') {

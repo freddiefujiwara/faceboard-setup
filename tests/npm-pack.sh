@@ -12,6 +12,7 @@ for(const file of ['bin/faceboard-setup.mjs','setup.sh','install.sh','common/boo
 for(const file of ['common/dev-local/install.sh','common/dev-local/INSTALL.md','common/dev-local/local_worker.py','common/dev-local/faceboard-dev-local-job','common/dev-trial/trial.py','common/dev-trial/run_trial.py','common/dev-trial/publish_trial.py','common/dev-model/model_loop.py','common/dev-model/pr_contract.py','common/dev-github/broker.py','tests/dev-local-installed-test.py']) assert(files.includes(file),file);
 for(const file of ['common/dev-local/install-verified.py','tests/dev-local-verified-test.py']) assert(files.includes(file),file);
 for(const file of ['common/dev-shell/probe.py','common/dev-shell/probe-adapter.py','common/dev-shell/README.md','tests/dev-shell-probe-test.py']) assert(files.includes(file),file);
+for(const file of ['common/dev-shell/shell_trial.py','common/dev-shell/shell-trial-adapter.py','common/dev-shell/SHELL-TRIAL.md','tests/dev-shell-trial-test.py']) assert(files.includes(file),file);
 assert(files.every(f=>!f.startsWith('.git')&&!f.startsWith('.github/')));
 JS
 mkdir "$tmp/consumer" "$tmp/home"
@@ -35,6 +36,8 @@ assert.strictEqual(p.ready,p.code==='available');
 assert.strictEqual(Number(process.argv[3]),p.ready?0:1);
 JS
 if HOME="$tmp/home" npx --no-install faceboard-setup dev-shell probe --apply; then exit 1; else test "$?" = 2; fi
+if HOME="$tmp/home" npx --no-install faceboard-setup dev-shell trial --approval "$tmp/missing" --source "$tmp/missing-repo" --candidate "$tmp/missing-candidate" > "$tmp/trial.json"; then exit 1; else test "$?" = 1; fi
+node -e 'const a=require(process.argv[1]);if(a.ok!==false)process.exit(1)' "$tmp/trial.json"
 test -z "$(ls -A "$tmp/home")"
 HOME="$tmp/home" npx --no-install faceboard-setup --docs surface-go2 | grep -q 'Surface Go 2'
 if HOME="$tmp/home" npx --no-install faceboard-setup thinkpad; then exit 1; fi
