@@ -11,11 +11,24 @@ change the user's configuration. Use a Labwc desktop session, not a
 headless process.
 
 1. Install Fcitx5 and Mozc: `sudo apt install --no-install-recommends fcitx5 fcitx5-mozc`.
-2. Review the templates for `~/.config/fcitx5/profile` and
+2. Install `faceboard-ime.service` as
+   `~/.config/systemd/user/faceboard-ime.service` and
+   `org.fcitx.Fcitx5.service` as
+   `~/.local/share/dbus-1/services/org.fcitx.Fcitx5.service`, then run
+   `systemctl --user daemon-reload`. Do not enable the unit for
+   `default.target`: Fcitx5 must start inside the Labwc session (the
+   session watcher starts it after `WAYLAND_DISPLAY` is imported), and
+   the D-Bus service file routes activation to the same unit. A
+   D-Bus-activated copy without `WAYLAND_DISPLAY` cannot serve Wayland
+   text-input and blocks the unit by owning `org.fcitx.Fcitx5` first;
+   the unit also removes such a stale copy before starting. On an
+   existing install, replace the old hand-written unit (back it up
+   first) and disable any `default.target` enablement.
+3. Review the templates for `~/.config/fcitx5/profile` and
    `~/.config/fcitx5/config`. Back up existing files and merge only
    the required items. The default layout is US, with Mozc as default
    input method and Control+space / Hiragana_Katakana as triggers.
-3. Build the pinned upstream wvkbd v0.20 source in a separate checkout.
+4. Build the pinned upstream wvkbd v0.20 source in a separate checkout.
    The source commit is 6b41504a0cb58fd1163fa44692398fbd61f8905f.
    Build the binary directly (`make LAYOUT=deskintl wvkbd-deskintl`)
    rather than the manpage target. The compact-layout patch removes
@@ -23,13 +36,13 @@ headless process.
    its physical keys still need confirmation. Before building the
    compact layout, run `git apply --check /path/to/deskintl.patch`
    and then `git apply /path/to/deskintl.patch` at the pinned revision.
-4. Install the reviewed binary as `~/.local/bin/wvkbd-programming-v0.20`.
+5. Install the reviewed binary as `~/.local/bin/wvkbd-programming-v0.20`.
    Install `launch-osk.py` as `~/.local/bin/faceboard-launch-osk.py`.
    Back up any existing binary and service drop-in. The pending
    `90-faceboard-deskintl.conf` is an example for the existing
    `surface-osk.service`: it starts hidden, without --auto, and uses
    350/450 landscape/portrait heights, visual feedback enabled.
-5. The controller uses SIGUSR2 to show and SIGUSR1 to hide:
+6. The controller uses SIGUSR2 to show and SIGUSR1 to hide:
    `systemctl --user kill --kill-whom=main --signal=SIGUSR2 surface-osk.service`.
    Use SIGUSR1 in the same command to hide. The controller must choose
    the currently visible home or external CDP target, not poll a hidden
@@ -44,7 +57,7 @@ headless process.
    Cross-origin iframe focus is conservatively treated as editable when
    its contents cannot be inspected. The helper reads no input value,
    password, text, URL or selection.
-6. Verify input focus on home and external tabs, dismissal on blur,
+7. Verify input focus on home and external tabs, dismissal on blur,
    Japanese conversion, and physical @ / 日英 keys. To roll back,
    stop the keyboard controller polling, restore the saved binary,
    service drop-in and Fcitx files, then reload/restart their user services.

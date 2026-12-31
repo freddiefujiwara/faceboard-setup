@@ -1,0 +1,12 @@
+[Unit]
+Description=Faceboard Japanese input
+After=faceboard.service
+Wants=faceboard.service
+
+[Service]
+Type=simple
+ExecStartPre=-/usr/bin/pkill -x fcitx5
+ExecStartPre=/bin/sh -c 'test -S "$XDG_RUNTIME_DIR/${WAYLAND_DISPLAY:-wayland-0}"'
+ExecStart=/usr/bin/fcitx5
+Restart=on-failure
+RestartSec=3

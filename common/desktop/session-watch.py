@@ -7,7 +7,8 @@ import subprocess
 import time
 
 UNITS = ("faceboard-kiosk.service", "faceboard-normal-browser.service",
-         "faceboard-desktop-taskbar.service")
+         "faceboard-desktop-taskbar.service", "faceboard-ime.service")
+IME = "faceboard-ime.service"
 
 
 def socket_identity(path):
@@ -30,6 +31,12 @@ def current_labwc(pid):
         return None
 
 
+def ime_available():
+    # Japanese input is opt-in per device; only manage the unit where
+    # Fcitx5 is actually installed.
+    return Path("/usr/bin/fcitx5").is_file()
+
+
 def main():
     display = os.environ.get("WAYLAND_DISPLAY")
     runtime = os.environ.get("XDG_RUNTIME_DIR")
@@ -43,7 +50,12 @@ def main():
     proc = current_labwc(pid)
     run = lambda action, *units: subprocess.run(
         ["systemctl", "--user", action, "--no-block", *units], check=True)
-    run("start", "faceboard-kiosk.service", "faceboard-desktop-taskbar.service")
+    start = ["faceboard-kiosk.service", "faceboard-desktop-taskbar.service"]
+    if ime_available():
+        # Start after autostart imported WAYLAND_DISPLAY so Fcitx5 can
+        # attach to the compositor instead of racing D-Bus activation.
+        start.append(IME)
+    run("start", *start)
     while socket_identity(path) == original and (proc is None or current_labwc(pid) == proc):
         time.sleep(2)
     run("stop", *UNITS)
