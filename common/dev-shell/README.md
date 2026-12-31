@@ -14,7 +14,7 @@ accepted after `probe`. The output is a single JSON object:
 - `ready:true`, `code:"available"`: the exact synthetic isolation test passed.
 - `ready:false`: no shell job may run based on this test. The fixed `code`
   reports a missing prerequisite, namespace denial, loopback denial,
-  timeout, isolation failure, or an attempt to run as root.
+  timeout, isolation failure, or an attempt to run as root. Fixed isolation failure subcodes identify inputs, namespaces, environment, private paths, mounts, work directory or network checks; no raw process data is returned.
 - `apparmor` reports only the kernel user namespace restriction state:
   `restricted`, `unrestricted`, or `unknown`. It is not proof of permission
   for the executable.

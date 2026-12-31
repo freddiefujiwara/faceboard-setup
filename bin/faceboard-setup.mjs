@@ -52,7 +52,7 @@ function main() {
       maxBuffer:8192, killSignal:'SIGKILL'
     });
     if (result.error) return fallback(result.error.code === 'ETIMEDOUT' ? 'timeout' : 'isolation_failed');
-    const codes = ['available','missing_dependencies','namespace_denied','loopback_denied','timeout','isolation_failed','unprivileged_required'];
+    const codes = ['available','missing_dependencies','namespace_denied','loopback_denied','timeout','isolation_failed','unprivileged_required','isolation_input_failed','isolation_namespace_failed','isolation_environment_failed','isolation_private_paths_failed','isolation_mount_failed','isolation_worktree_failed','isolation_network_failed'];
     try {
       const value = JSON.parse(result.stdout);
       if (value === null || typeof value !== 'object' || Array.isArray(value) ||

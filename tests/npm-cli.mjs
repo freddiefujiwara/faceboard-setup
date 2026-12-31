@@ -121,7 +121,7 @@ test('shell probe accepts only fixed read-only action and safe JSON',()=>{
   assert.ok(Object.values(report.dependencies).every(x=>typeof x==='boolean'));
   if (report.ready) assert.ok(Object.values(report.dependencies).every(Boolean));
   assert.ok(['restricted','unrestricted','unknown'].includes(report.apparmor));
-  assert.ok(['available','missing_dependencies','namespace_denied','loopback_denied','timeout','isolation_failed','unprivileged_required'].includes(report.code));
+  assert.ok(['available','missing_dependencies','namespace_denied','loopback_denied','timeout','isolation_failed','unprivileged_required','isolation_input_failed','isolation_namespace_failed','isolation_environment_failed','isolation_private_paths_failed','isolation_mount_failed','isolation_worktree_failed','isolation_network_failed'].includes(report.code));
   assert.equal(report.ready,report.code==='available');
   assert.equal(result.status,report.ready?0:1);
   assert.deepEqual(readdirSync(home),[]);

@@ -21,7 +21,8 @@ class ShellProbeTest(unittest.TestCase):
             (1,b"",b"bwrap: Failed RTM_NEWADDR: Operation not permitted","loopback_denied"),
             (1,b"",b"bwrap: No permissions to create new namespace","namespace_denied"),
             (1,b"",b"bwrap: Creating new namespace failed: Operation not permitted","namespace_denied"),
-            (42,b"",b"","isolation_failed"),
+            (42,b"",b"","isolation_namespace_failed"),
+            (45,b"",b"","isolation_mount_failed"),
             (1,b"",b"arbitrary private diagnostic","isolation_failed")
         ]
         for rc,out,err,expected in cases:

@@ -20,7 +20,8 @@ from runner import sandbox_command,adapter_copy
 BINARIES=("/usr/bin/bwrap","/usr/bin/git","/usr/bin/prlimit","/usr/bin/python3")
 MAX_OUTPUT=4096
 TIMEOUT=8
-CODES={"available","missing_dependencies","namespace_denied","loopback_denied","timeout","isolation_failed","unprivileged_required"}
+ADAPTER_CODES={41:"isolation_input_failed",42:"isolation_namespace_failed",43:"isolation_environment_failed",44:"isolation_private_paths_failed",45:"isolation_mount_failed",46:"isolation_worktree_failed",47:"isolation_network_failed"}
+CODES=set(ADAPTER_CODES.values())|{"available","missing_dependencies","namespace_denied","loopback_denied","timeout","isolation_failed","unprivileged_required"}
 
 
 def apparmor_state():
@@ -51,6 +52,8 @@ def classify(returncode,stdout,stderr):
     """Only fixed classifications, never forward process text."""
     if returncode==0:
         return "available" if stdout==b'{"ok":true}\n' and not stderr else "isolation_failed"
+    if returncode in ADAPTER_CODES and not stdout and not stderr:
+        return ADAPTER_CODES[returncode]
     err=stderr.lower()
     if b"bwrap:" in err and (b"rtm_newaddr" in err or (b"loopback" in err and (b"netlink_route" in err or b"operation not permitted" in err or b"failed" in err))):
         return "loopback_denied"
