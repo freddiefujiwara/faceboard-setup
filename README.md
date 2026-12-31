@@ -236,3 +236,12 @@ capabilities are ready. Configure the exact public URLs and named login
 tools locally as described in the [capability guide](common/capabilities/README.md).
 The private URLs and credentials must never be added to this repository.
 Drive is off by default; consent and token refresh are not yet provided.
+
+## Optional development job fixture
+
+See [development job fixture](common/dev-jobs/README.md). Install the fixed
+client and isolated fixture worker with `faceboard-setup dev-jobs --apply`.
+Nothing is started by the installer. This is a local synthetic test only;
+it never executes arbitrary shell commands, authenticates to GitHub or
+creates a real PR. A separately approved isolated runner and restricted
+transport are needed for real development jobs.

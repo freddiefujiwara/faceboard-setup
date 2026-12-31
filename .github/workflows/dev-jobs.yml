@@ -1,0 +1,21 @@
+name: Development fixture entrypoint
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/checkout@v4
+        with:
+          repository: freddiefujiwara/faceboard-gemini
+          ref: 236dede60b6c47db0ec3142e8f8561453a6953b8
+          path: gemini-fixture
+          persist-credentials: false
+      - run: GEMINI_FIXTURE_MODULE="$PWD/gemini-fixture/dev-jobs.mjs" python3 -B tests/dev-jobs-test.py
