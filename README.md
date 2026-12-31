@@ -59,6 +59,8 @@ with the installed command `~/.local/share/faceboard-app/app/node_modules/.bin/f
 The default desktop is kiosk. Normal mode opens a separate browser and
 shows Waybar; the user's regular Chromium profile is never replaced.
 New Labwc profiles use 44 px titlebar buttons with 6 px spacing for touch.
+A new Faceboard config directory is private (mode 0700), independent of
+the usual shared umask. Existing directory permissions are not changed.
 A device-profile apply keeps the bootstrap service.
 
 ## Usage

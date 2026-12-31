@@ -171,6 +171,16 @@ def apply(home):
     files = preflight(home)
     manifest = {rel: digest(text.encode()) for rel, (text, _) in files.items()}
     files[MANIFEST] = (json.dumps(manifest, sort_keys=True) + "\n", 0o600)
+    # pathlib's recursive mkdir applies mode only to the leaf, not
+    # intermediate directories. Create this shared private config parent
+    # directly before writing nested files, including with umask 002.
+    private = no_symlink(home, ".config/faceboard")
+    try:
+        private.mkdir(mode=0o700)
+    except FileExistsError:
+        pass  # Keep an existing directory and its permissions unchanged.
+    if not no_symlink(home, ".config/faceboard").is_dir():
+        raise ValueError("Existing settings are unchanged: .config/faceboard")
     created = []
     try:
         for rel, (text, mode) in files.items():
