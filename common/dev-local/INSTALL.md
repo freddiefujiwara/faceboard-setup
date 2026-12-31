@@ -105,3 +105,10 @@ who privately installed a different prerelease v1 must not overwrite it:
 the current installer refuses differing content. A future upgrade requires
 its own reviewed versioned installation and switch procedure. Keep job
 state, approvals, credentials and receipts outside the installed bundle.
+
+If the reviewed Mise executable has a group-writable ancestor, do not change
+permissions on the shared Mise installation. The operator may stage the exact
+reviewed binary as `gh` in a private, owner-only directory, verify it is
+byte-identical (for example, use `cmp -s` or compare SHA-256), and pass that
+absolute path. No GitHub credential is copied or printed. A changed or
+unverified binary must not be used.
