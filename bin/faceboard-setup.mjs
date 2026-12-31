@@ -13,6 +13,7 @@ const help = `Usage: faceboard-setup bootstrap [--dry-run|--apply]
        faceboard-setup dev-jobs [--dry-run|--apply]
        faceboard-setup dev-pipeline [--dry-run|--apply]
        faceboard-setup dev-local [--dry-run|--apply]
+       faceboard-setup dev-shell probe
        faceboard-setup desktop [--dry-run|--apply]
        faceboard-setup surface-go2 [--dry-run|--apply]
        faceboard-setup --list
@@ -33,6 +34,41 @@ function main() {
   }
   if (args.length === 2 && args[0] === '--docs' && profiles.includes(args[1])) {
     console.log(readFileSync(join(root,'devices',args[1],'README.md'),'utf8')); return 0;
+  }
+  if (args[0] === 'dev-shell') {
+    if (args.length !== 2 || args[1] !== 'probe' || process.platform !== 'linux') {
+      console.error('Usage: faceboard-setup dev-shell probe (Linux only)');
+      return 2;
+    }
+    const fallback = code => {
+      console.log(JSON.stringify({version:1,ready:false,code,apparmor:'unknown',dependencies:{bwrap:false,git:false,prlimit:false,python3:false}}));
+      return 1;
+    };
+    // Only a fixed, unprivileged diagnostic; no user arguments, inherited
+    // credentials, stderr, or arbitrary output are returned.
+    const result = spawnSync('/usr/bin/python3', ['-I','-B',join(root,'common','dev-shell','probe.py')], {
+      cwd:'/', env:{PATH:'/usr/bin:/bin',LANG:'C',LC_ALL:'C'},
+      stdio:['ignore','pipe','ignore'], encoding:'utf8', timeout:60000,
+      maxBuffer:8192, killSignal:'SIGKILL'
+    });
+    if (result.error) return fallback(result.error.code === 'ETIMEDOUT' ? 'timeout' : 'isolation_failed');
+    const codes = ['available','missing_dependencies','namespace_denied','loopback_denied','timeout','isolation_failed','unprivileged_required','isolation_input_failed','isolation_namespace_failed','isolation_environment_failed','isolation_private_paths_failed','isolation_mount_failed','isolation_worktree_failed','isolation_network_failed'];
+    try {
+      const value = JSON.parse(result.stdout);
+      if (value === null || typeof value !== 'object' || Array.isArray(value) ||
+          Object.keys(value).sort().join(',') !== 'apparmor,code,dependencies,ready,version' ||
+          value.version !== 1 || typeof value.ready !== 'boolean' ||
+          !codes.includes(value.code) || !['restricted','unrestricted','unknown'].includes(value.apparmor) ||
+          value.dependencies === null || typeof value.dependencies !== 'object' || Array.isArray(value.dependencies) ||
+          Object.keys(value.dependencies).sort().join(',') !== 'bwrap,git,prlimit,python3' ||
+          Object.values(value.dependencies).some(item => typeof item !== 'boolean') ||
+          (value.ready && !Object.values(value.dependencies).every(Boolean)) ||
+          value.ready !== (value.code === 'available') || result.status !== (value.ready ? 0 : 1)) {
+        return fallback('isolation_failed');
+      }
+      console.log(JSON.stringify({version:1,ready:value.ready,code:value.code,apparmor:value.apparmor,dependencies:{bwrap:value.dependencies.bwrap,git:value.dependencies.git,prlimit:value.dependencies.prlimit,python3:value.dependencies.python3}}));
+      return result.status;
+    } catch { return fallback('isolation_failed'); }
   }
   if (['bootstrap','desktop','voice','capabilities','dev-jobs','dev-pipeline','dev-local'].includes(args[0]) && args.length <= 2 && (!args[1] || ['--dry-run','--apply'].includes(args[1]))) {
     if (process.platform !== 'linux') { console.error('Linux is required for device setup.'); return 2; }

@@ -100,3 +100,30 @@ test('optional local README worker install keeps old fixture commands and refuse
   assert.equal(readFileSync(changed,'utf8'),'# changed by operator');
  }finally{rmSync(home,{recursive:true,force:true});}
 });
+
+test('shell probe accepts only fixed read-only action and safe JSON',()=>{
+ const home=mkdtempSync(join(tmpdir(),'faceboard-shell-probe-'));
+ try {
+  assert.match(run(home,'--help').stdout,/faceboard-setup dev-shell probe/);
+  for(const args of [['dev-shell'],['dev-shell','--apply'],['dev-shell','probe','--apply'],
+    ['dev-shell','probe','anything'],['dev-shell','status'],['dev-shell','probe','/tmp']]){
+    const result=run(home,...args);
+    assert.equal(result.status,2,args.join(' '));
+    assert.equal(result.stdout,'');
+  }
+  const result=run(home,'dev-shell','probe');
+  assert.equal(result.stderr,'');
+  const report=JSON.parse(result.stdout);
+  assert.deepEqual(Object.keys(report).sort(),['apparmor','code','dependencies','ready','version']);
+  assert.equal(report.version,1);
+  assert.equal(typeof report.ready,'boolean');
+  assert.deepEqual(Object.keys(report.dependencies).sort(),['bwrap','git','prlimit','python3']);
+  assert.ok(Object.values(report.dependencies).every(x=>typeof x==='boolean'));
+  if (report.ready) assert.ok(Object.values(report.dependencies).every(Boolean));
+  assert.ok(['restricted','unrestricted','unknown'].includes(report.apparmor));
+  assert.ok(['available','missing_dependencies','namespace_denied','loopback_denied','timeout','isolation_failed','unprivileged_required','isolation_input_failed','isolation_namespace_failed','isolation_environment_failed','isolation_private_paths_failed','isolation_mount_failed','isolation_worktree_failed','isolation_network_failed'].includes(report.code));
+  assert.equal(report.ready,report.code==='available');
+  assert.equal(result.status,report.ready?0:1);
+  assert.deepEqual(readdirSync(home),[]);
+ }finally{rmSync(home,{recursive:true,force:true});}
+});

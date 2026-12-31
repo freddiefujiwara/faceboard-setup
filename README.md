@@ -263,3 +263,12 @@ refuses that path. An operator can copy the reviewed executable into a
 private directory (mode 0700) and verify that the bytes match, without
 changing the Mise installation or copying the token. The private
 executable is then supplied by absolute `--gh-path`.
+
+## Optional isolated shell readiness check
+
+Run `faceboard-setup dev-shell probe` as the unprivileged operator.
+It checks whether the reviewed Bubblewrap isolation can run on this Linux
+device, using temporary synthetic data only. It returns a small JSON report.
+It does not install packages, start a worker, access credentials, change
+AppArmor, or run repository code. See the
+[shell isolation readiness guide](common/dev-shell/README.md).

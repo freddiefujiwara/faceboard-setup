@@ -1,0 +1,39 @@
+name: Isolated shell readiness probe
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    # Positive isolation is required on a distro-supported runner. The target
+    # Ubuntu 24.04 runner separately tests real denial/readiness diagnostics.
+    # Neither job changes AppArmor or kernel namespace policy.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target_diagnostic: '0'
+          - os: ubuntu-24.04
+            target_diagnostic: '1'
+    runs-on: ${{ matrix.os }}
+    env:
+      FACEBOARD_PROBE_TARGET_DIAGNOSTIC: ${{ matrix.target_diagnostic }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install test-only distro dependency
+        run: sudo apt-get update && sudo apt-get install -y bubblewrap
+      - run: python3 -B tests/dev-shell-probe-test.py -v
+      - run: npm test
+      - name: Execute actual fixed entrypoint and verify readiness or target denial
+        run: |
+          rc=0
+          node bin/faceboard-setup.mjs dev-shell probe > "$RUNNER_TEMP/dev-shell-probe.json" || rc=$?
+          node -e 'const a=require(process.argv[1]); const rc=Number(process.argv[2]); const positive=a.ready===true && a.code==="available" && rc===0; const denial=process.env.FACEBOARD_PROBE_TARGET_DIAGNOSTIC==="1" && a.ready===false && ["namespace_denied","loopback_denied"].includes(a.code) && rc===1; if(a.version!==1 || (!positive&&!denial)) process.exit(1); console.log(JSON.stringify({ready:a.ready,code:a.code}))' "$RUNNER_TEMP/dev-shell-probe.json" "$rc"
+      - run: npm run test:pack
