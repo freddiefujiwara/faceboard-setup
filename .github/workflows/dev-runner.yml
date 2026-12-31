@@ -1,0 +1,13 @@
+name: Isolated local Git development runner
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y bubblewrap
+      - run: python3 -B tests/dev-runner-test.py -v
