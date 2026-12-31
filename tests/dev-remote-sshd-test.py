@@ -3,7 +3,7 @@
 Requires openssh-server and /run/sshd; sudo -n is used only for the isolated
 loopback sshd process, never to change accounts, keys, system config or services.
 """
-import getpass
+import pwd
 import importlib.machinery
 import importlib.util
 import json
@@ -38,8 +38,12 @@ class SSHDTest(unittest.TestCase):
     def test_forced_command_and_real_worker(self):
         self.assertTrue(WORKER.is_file(), "merge fixture worker before this integration test")
         self.assertNotEqual(os.getuid(), 0)
-        user = getpass.getuser()
-        with tempfile.TemporaryDirectory(prefix="faceboard-sshd-") as name:
+        account = pwd.getpwuid(os.getuid())
+        user = account.pw_name
+        # StrictModes checks every ancestor of authorized_keys; /tmp is
+        # world-writable even when the test subdirectory itself is 0700.
+        # Use a disposable subdirectory under the CI account's real home.
+        with tempfile.TemporaryDirectory(prefix=".faceboard-sshd-", dir=account.pw_dir) as name:
             root = Path(name)
             folder = root/"operator"; folder.mkdir(mode=0o700)
             keygen(folder/"identity")
@@ -51,6 +55,9 @@ class SSHDTest(unittest.TestCase):
             worker = subprocess.Popen([sys.executable,str(WORKER),"--socket",str(sock),"--state",str(root/"state"),"--approval",str(approval)],
                                       stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,env={"PATH":"/usr/bin:/bin","LANG":"C.UTF-8","PYTHONDONTWRITEBYTECODE":"1"})
             daemon = None
+            log_path = root / "sshd.log"
+            log = log_path.open("wb")
+            log_path.chmod(0o600)
             try:
                 for _ in range(100):
                     if sock.exists() or worker.poll() is not None: break
@@ -101,11 +108,11 @@ AllowAgentForwarding no
 GatewayPorts no
 PermitTunnel no
 PrintMotd no
-LogLevel ERROR
+LogLevel VERBOSE
 """)
                 sshdcfg.chmod(0o600)
                 # This process is a disposable private server, not system sshd.
-                daemon = subprocess.Popen(["sudo","-n","/usr/sbin/sshd","-D","-e","-f",str(sshdcfg)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                daemon = subprocess.Popen(["sudo","-n","/usr/sbin/sshd","-D","-e","-f",str(sshdcfg)],stdout=subprocess.DEVNULL,stderr=log)
                 for _ in range(100):
                     if daemon.poll() is not None: break
                     try:
@@ -133,6 +140,30 @@ LogLevel ERROR
                 (folder/"known_hosts").write_text(f"[127.0.0.1]:{port} {' '.join(wrong_pin)}\n")
                 with self.assertRaises(ValueError):
                     remote.exchange(remote.ssh_command(folder),discover)
+            except Exception:
+                # Emit only fixed diagnostic categories, never raw SSH logs
+                # (they may include ephemeral fingerprints, paths or names).
+                log.flush()
+                evidence = log_path.read_bytes()[-32768:].lower()
+                categories = {
+                    b"bad ownership or modes": "strict_modes",
+                    b"accepted publickey": "pubkey_accepted",
+                    b"failed publickey": "pubkey_failed",
+                    b"not allowed because account": "account_denied",
+                    b"pam": "pam",
+                    b"unable to negotiate": "negotiation_failed",
+                    b"starting session: forced-command": "forced_command_started",
+                    b"permission denied": "permission_denied",
+                    b"fatal": "fatal",
+                    b"bad configuration": "bad_configuration",
+                    b"server listening": "listening",
+                    b"connection closed": "connection_closed",
+                }
+                found = sorted(category for pattern, category in categories.items() if pattern in evidence)
+                print("SSHD fixture diagnostics:", ",".join(found) or "no_known_category",
+                      "daemon_status:", "not_started" if daemon is None else
+                      "running" if daemon.poll() is None else "exited", file=sys.stderr)
+                raise
             finally:
                 if daemon and daemon.poll() is None:
                     daemon.terminate()
@@ -140,6 +171,7 @@ LogLevel ERROR
                     except subprocess.TimeoutExpired:
                         # sudo relays SIGTERM; fail rather than broad process kills.
                         daemon.kill(); daemon.wait(timeout=5)
+                log.close()
                 if worker.poll() is None:
                     worker.terminate(); worker.wait(timeout=5)
 
