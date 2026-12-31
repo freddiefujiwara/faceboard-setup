@@ -24,9 +24,9 @@ try:
         if os.stat("/proc/self/ns/"+name).st_ino==names[name]:
             raise ValueError
     stage=43
-    if os.environ.get("HOME")!="/home/runner" or os.environ.get("XDG_CONFIG_HOME")!="/home/runner":
+    if os.environ.get("HOME")!="/home/runner" or os.environ.get("XDG_CONFIG_HOME")!="/home/runner" or os.environ.get("PWD")!="/work":
         raise ValueError
-    if set(os.environ)-{"HOME","XDG_CONFIG_HOME","PATH","LANG","TMPDIR","PYTHONDONTWRITEBYTECODE","LC_CTYPE"}:
+    if set(os.environ)-{"HOME","XDG_CONFIG_HOME","PATH","PWD","LANG","TMPDIR","PYTHONDONTWRITEBYTECODE","LC_CTYPE"}:
         raise ValueError
     stage=44
     if sorted(p.name for p in Path("/home").iterdir())!=["runner"] or list(Path("/home/runner").iterdir()):

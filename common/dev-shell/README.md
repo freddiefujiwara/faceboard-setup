@@ -62,4 +62,4 @@ kernel namespace/loopback denial, in which case the diagnostic test passes
 only if the command returns exit 1 and `ready:false`. That is evidence of
 safe refusal, not of working shell isolation on Ubuntu 24.04. Any other
 failure, or a denial in the positive job, fails CI. No test or security
-control is skipped.
+control is skipped. Bubblewrap retains PWD even with --clearenv; the runner pins it to /work and the probe rejects any other value or unexpected environment keys.

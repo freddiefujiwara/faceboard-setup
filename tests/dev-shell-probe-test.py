@@ -35,6 +35,7 @@ class ShellProbeTest(unittest.TestCase):
             self.assertEqual(command[:7],["/usr/bin/prlimit","--as=1073741824","--cpu=10","--fsize=1048576","--nofile=64","--","/usr/bin/bwrap"])
             self.assertIn("--unshare-all",command)
             self.assertIn("--clearenv",command)
+            self.assertIn(["--setenv","PWD","/work"],[command[i:i+3] for i in range(len(command)-2)])
             self.assertIn("--remount-ro",command)
             self.assertNotIn("/etc",command)
             self.assertNotIn("--share-net",command)

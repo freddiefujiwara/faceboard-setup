@@ -110,7 +110,7 @@ def sandbox_command(worktree, adapter):
                    "--dir", "/home/runner", "--dir", "/runner",
                    "--ro-bind", str(adapter), "/runner/adapter",
                    "--bind", str(worktree), "/work", "--remount-ro", "/", "--chdir", "/work",
-                   "--clearenv", "--setenv", "HOME", "/home/runner", "--setenv", "PATH", "/usr/bin:/bin",
+                   "--clearenv", "--setenv", "PWD", "/work", "--setenv", "HOME", "/home/runner", "--setenv", "PATH", "/usr/bin:/bin",
                    "--setenv", "LANG", "C.UTF-8", "--setenv", "XDG_CONFIG_HOME", "/home/runner",
                    "--setenv", "TMPDIR", "/tmp", "--setenv", "PYTHONDONTWRITEBYTECODE", "1",
                    "--", "/runner/adapter"]
