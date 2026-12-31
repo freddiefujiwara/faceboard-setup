@@ -56,7 +56,7 @@ Official Ubuntu documentation:
 
 ## CI evidence
 
-The Ubuntu 22.04 job requires a real successful sandbox probe. Ubuntu 24.04
+The ubuntu-latest job (currently Ubuntu 26.04) requires a real successful sandbox probe with the current distro Bubblewrap. Ubuntu 22.04’s older Bubblewrap lacks the required sized-tmpfs option; the probe does not remove that limit. Ubuntu 24.04
 also runs the actual binary and checks the result. It may report a real
 kernel namespace/loopback denial, in which case the diagnostic test passes
 only if the command returns exit 1 and `ready:false`. That is evidence of
