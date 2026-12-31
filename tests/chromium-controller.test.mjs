@@ -20,7 +20,7 @@ for(let i=0;i<repeats;i++)test('real Chromium two-tab/banner test '+(i+1), {time
   // Only the test copy uses the test runner's installed Chromium.
   const portable=text.replaceAll("'/snap/bin/chromium'",JSON.stringify(chromium)).replace("'--remote-debugging-pipe',","'--remote-debugging-pipe','--no-sandbox','--disable-dev-shm-usage',");
   await writeFile(copy,portable);
-  for(const module of ['target-close.mjs','public-text.mjs','capability-server.mjs'])await copyFile(new URL('../devices/surface-go2/pending/chromium-controller/'+module,import.meta.url),join(home,module));
+  for(const module of ['target-close.mjs','public-text.mjs','capability-server.mjs','manual-public.mjs'])await copyFile(new URL('../devices/surface-go2/pending/chromium-controller/'+module,import.meta.url),join(home,module));
   const fixture=createServer((req,res)=>{res.writeHead(200,{'Content-Type':'text/html'});res.end('<!doctype html><title>Faceboard fixture</title><body>Home</body>');});
   fixture.listen(2525,'127.0.0.1');await once(fixture,'listening');
   t.after(async()=>{fixture.closeAllConnections();await new Promise(resolve=>fixture.close(resolve));await rm(home,{recursive:true,force:true});});
@@ -69,4 +69,21 @@ test('explicit reviewed upgrade backs up the exact old controller; unknown sourc
   const backup=stdout.match(/Controller backup: (.*)/u)?.[1];assert.ok(backup);
   assert.deepEqual(await readFile(backup),original);assert.deepEqual(await readFile(dest),await readFile(src));
   assert.ok((await readFile(join(home,'.local/bin/capability-server.mjs'),'utf8')).includes('startCapabilityServer'));
+});
+
+test('reviewed upgrade accepts the shipped 0.1.11 controller and existing modules',async t=>{
+ const {execFile}=await import('node:child_process');const {promisify}=await import('node:util');const run=promisify(execFile);
+ const home=await mkdtemp(join(tmpdir(),'faceboard-controller-v011-'));t.after(()=>rm(home,{recursive:true,force:true}));
+ const env={...process.env,HOME:home};const bin=join(home,'.local/bin');await mkdir(bin,{recursive:true});
+ if(process.getuid()===0)return;
+ const source='devices/surface-go2/pending/chromium-controller/';
+ const get=async name=>process.env.CONTROLLER_V011?readFile(join(process.env.CONTROLLER_V011,name)):(await run('git',['show','d2f6fa3a9dc9999470c70d674b47fbde15c74c12:'+source+name],{encoding:'buffer'})).stdout;
+ const prior=await get('faceboard-chromium.mjs');
+ assert.equal(createHash('sha256').update(prior).digest('hex'),'5f1ce796d647b66d14549892f9695ece03f53189160b5483b49a6a3e09948c56');
+ for(const f of ['faceboard-chromium.mjs','target-close.mjs','public-text.mjs','capability-server.mjs'])await writeFile(join(bin,f),await get(f));
+ const installer=new URL('../devices/surface-go2/pending/chromium-controller/install.sh',import.meta.url);
+ const {stdout}=await run('bash',[installer.pathname,'--upgrade-reviewed'],{env});
+ assert.deepEqual(await readFile(stdout.match(/Controller backup: (.*)/u)[1]),prior);
+ assert.deepEqual(await readFile(join(bin,'faceboard-chromium.mjs')),await readFile(src));
+ assert.ok((await readFile(join(bin,'manual-public.mjs'),'utf8')).includes('manualPublic'));
 });

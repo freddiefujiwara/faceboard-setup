@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { closeTarget } from './target-close.mjs';
 import { startCapabilityServer,localConfig } from './capability-server.mjs';
 import { readAnonymousText } from './public-text.mjs';
+import { manualPublic,browserPipe } from './manual-public.mjs';
 const home=process.env.HOME,runtime=process.env.XDG_RUNTIME_DIR,start='http://127.0.0.1:2525/';
 const test=process.argv.includes('--test'),sock=join(runtime,'faceboard-chromium.sock');
 function urlOf(value){const u=new URL(value);if(!['https:','http:'].includes(u.protocol)||u.username||u.password)throw Error('Invalid URL');return u.href;}
@@ -21,18 +22,36 @@ if(process.argv[2]==='open'){
  const defaultProfile=join(manualProfile,'Default');mkdirSync(defaultProfile,{recursive:true,mode:0o700});
  const preferences=join(defaultProfile,'Preferences');try{const pref=existsSync(preferences)?JSON.parse(readFileSync(preferences,'utf8')):{};pref.browser={...(pref.browser||{}),custom_chrome_frame:false,show_home_button:true};pref.homepage=start;pref.homepage_is_newtabpage=false;writeFileSync(preferences,JSON.stringify(pref),{mode:0o600});}catch{}
  rmSync(sock,{force:true});process.umask(0o077);
- const idle=setInterval(()=>{},60000);let shuttingDown=false,manual=null;
+ const idle=setInterval(()=>{},60000);let shuttingDown=false,manual=null,manualCall=null,tracker=null,manualAvailable=false,manualReady=Promise.resolve(false);
  const manualArgs=['--user-data-dir='+manualProfile,'--ozone-platform=wayland','--no-first-run','--no-default-browser-check'];
- const manualServer=createServer({allowHalfOpen:true},c=>{let data='';c.setTimeout(5000,()=>c.destroy());c.on('data',d=>{data+=d;});c.on('end',()=>{try{const url=urlOf(data.trim());if(!manual){launchManual(url);}else{spawn('/snap/bin/chromium',[...manualArgs,url],{stdio:'ignore'});}console.log('MANUAL_TAB_OPENED');c.end('OK\n');}catch(e){c.end('ERROR\n');}});});
+ let queue=Promise.resolve();
+ const config=()=>localConfig(home);
+ const call=(...args)=>{if(!manualCall)throw Error('Browser unavailable');return manualCall(...args);};
+ const manualServer=createServer({allowHalfOpen:true},c=>{let data='';c.setTimeout(5000,()=>c.destroy());c.on('error',()=>{});c.on('data',d=>{data+=d;if(data.length>8192)c.destroy();});c.on('end',()=>{if(c.destroyed)return;c.setTimeout(0);queue=queue.catch(()=>{}).then(async()=>{
+   try{
+     const url=urlOf(data.trim());let approved=false;
+     try{manualPublic({call,config}).approved(url);approved=true;}catch{}
+     if(!manual&&!approved){launchManual(url);}
+     else if(approved){if(!manual)launchManual(start);try{if(!await manualReady||!tracker)throw Error('Browser unavailable');await tracker.open(url);}catch{tracker?.clear();const child=spawn('/snap/bin/chromium',[...manualArgs,url],{stdio:'ignore'});child.on('error',()=>{});}}
+     else{tracker?.clear();const child=spawn('/snap/bin/chromium',[...manualArgs,url],{stdio:'ignore'});child.on('error',()=>{});}
+     console.log('MANUAL_TAB_OPENED');c.end('OK\n');
+   }catch{tracker?.clear();c.end('ERROR\n');}
+ });});});
  manualServer.listen(sock);
- const args=['--user-data-dir='+manualProfile,'--ozone-platform=wayland','--no-first-run','--no-default-browser-check'];
- function launchManual(url){const child=spawn('/snap/bin/chromium',[...args,url],{stdio:'inherit'});manual=child;console.log('MANUAL_BROWSER_LAUNCHED');
- child.once('error',()=>{if(manual===child)manual=null;clearInterval(idle);process.exit(1);});
- child.once('exit',()=>{if(manual===child)manual=null;if(shuttingDown)process.exit(0);console.log('MANUAL_BROWSER_CLOSED');});}
+ // The normal browser profile remains unchanged. Only the primary
+ // controller-owned browser gets a local debugging pipe; no TCP port.
+ function launchManual(url){const child=spawn('/snap/bin/chromium',['--remote-debugging-pipe',...manualArgs,url],{stdio:['ignore','ignore','inherit','pipe','pipe']});manual=child;
+ manualCall=browserPipe(child,message=>tracker?.event(message));tracker=manualPublic({call,config});const owned=tracker;manualAvailable=false;manualReady=manualCall('Browser.getVersion').then(()=>manualCall('Target.setDiscoverTargets',{discover:true})).then(()=>{manualAvailable=manual===child&&tracker===owned;return manualAvailable;}).catch(()=>{if(tracker===owned){tracker=null;manualAvailable=false;}return false;});console.log('MANUAL_BROWSER_LAUNCHED');
+ child.once('error',()=>{if(manual===child){manual=null;manualCall=null;tracker=null;manualAvailable=false;}clearInterval(idle);process.exit(1);});
+ child.once('exit',()=>{if(manual===child){tracker?.clear();manual=null;manualCall=null;tracker=null;manualAvailable=false;}if(shuttingDown)process.exit(0);console.log('MANUAL_BROWSER_CLOSED');});}
+ try{
+   const capability=startCapabilityServer(runtime,{config:()=>{const c=config();return {...c,tools:{},publicPages:manualAvailable?c.publicPages:undefined};},snapshot:()=>tracker?.snapshot(),call,open:async()=>{throw Error('Not available in manual mode');}});
+   capability.on('error',()=>{});
+ }catch{}
  launchManual(start);
  const stop=()=>{if(shuttingDown)return;shuttingDown=true;clearInterval(idle);if(manual)manual.kill('SIGTERM');else process.exit(0);};
  process.once('SIGTERM',stop);process.once('SIGINT',stop);
- process.on('SIGUSR2',()=>{if(shuttingDown)return;if(!manual){launchManual('about:blank');return;}const child=spawn('/snap/bin/chromium',[...args,'--new-window','about:blank'],{stdio:'ignore'});child.on('error',()=>{});});
+ process.on('SIGUSR2',()=>{if(shuttingDown)return;tracker?.clear();if(!manual){launchManual('about:blank');return;}const child=spawn('/snap/bin/chromium',[...manualArgs,'--new-window','about:blank'],{stdio:'ignore'});child.on('error',()=>{});});
  await new Promise(()=>{});
  }
  const launchT=Date.now();const child=spawn('/snap/bin/chromium',['--remote-debugging-pipe','--user-data-dir='+profile,'--no-first-run','--no-default-browser-check','--disable-session-crashed-bubble','--overscroll-history-navigation=0','--disable-features=OverscrollHistoryNavigation,TouchpadOverscrollHistoryNavigation',...(test?['--headless']:[...(kiosk?['--kiosk']:[]),'--ozone-platform=wayland']),test?'about:blank':start],{stdio:['ignore','ignore','inherit','pipe','pipe']});
