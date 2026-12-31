@@ -1,0 +1,12 @@
+name: Trusted GitHub publication scaffold
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -B tests/dev-github-test.py -v
