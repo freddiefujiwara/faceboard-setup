@@ -11,6 +11,8 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
@@ -21,4 +23,5 @@ jobs:
           test -x "$browser"
           echo "CHROMIUM_PATH=$browser" >> "$GITHUB_ENV"
       - run: node --test --experimental-test-coverage --test-coverage-include='devices/surface-go2/pending/chromium-controller/target-close.mjs' --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 tests/chromium-target-close.test.mjs
+      - run: node --test --experimental-test-coverage --test-coverage-include='devices/surface-go2/pending/chromium-controller/public-text.mjs' --test-coverage-include='devices/surface-go2/pending/chromium-controller/capability-server.mjs' tests/chromium-capabilities.test.mjs
       - run: FACEBOARD_CONTROLLER_REPEAT=5 node --test tests/chromium-controller.test.mjs

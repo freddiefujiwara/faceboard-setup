@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,readFile,writeFile,rm,mkdir,copyFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {createHash} from 'node:crypto';
 import {createServer} from 'node:http';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
@@ -19,7 +20,7 @@ for(let i=0;i<repeats;i++)test('real Chromium two-tab/banner test '+(i+1), {time
   // Only the test copy uses the test runner's installed Chromium.
   const portable=text.replaceAll("'/snap/bin/chromium'",JSON.stringify(chromium)).replace("'--remote-debugging-pipe',","'--remote-debugging-pipe','--no-sandbox','--disable-dev-shm-usage',");
   await writeFile(copy,portable);
-  await copyFile(new URL('../devices/surface-go2/pending/chromium-controller/target-close.mjs',import.meta.url),join(home,'target-close.mjs'));
+  for(const module of ['target-close.mjs','public-text.mjs','capability-server.mjs'])await copyFile(new URL('../devices/surface-go2/pending/chromium-controller/'+module,import.meta.url),join(home,module));
   const fixture=createServer((req,res)=>{res.writeHead(200,{'Content-Type':'text/html'});res.end('<!doctype html><title>Faceboard fixture</title><body>Home</body>');});
   fixture.listen(2525,'127.0.0.1');await once(fixture,'listening');
   t.after(async()=>{fixture.closeAllConnections();await new Promise(resolve=>fixture.close(resolve));await rm(home,{recursive:true,force:true});});
@@ -49,4 +50,23 @@ test('opt-in installer is idempotent and refuses to overwrite different controll
   await writeFile(dest,'different');
   await assert.rejects(run('bash',[installer.pathname,'--apply'],{env}));
   assert.equal(await readFile(dest,'utf8'),'different');
+});
+
+test('explicit reviewed upgrade backs up the exact old controller; unknown source refused',async t=>{
+  const {execFile}=await import('node:child_process');const {promisify}=await import('node:util');const run=promisify(execFile);
+  const home=await mkdtemp(join(tmpdir(),'faceboard-controller-upgrade-'));t.after(()=>rm(home,{recursive:true,force:true}));
+  const installer=new URL('../devices/surface-go2/pending/chromium-controller/install.sh',import.meta.url);
+  const env={...process.env,HOME:home};const dest=join(home,'.local/bin/faceboard-chromium.mjs');await mkdir(join(home,'.local/bin'),{recursive:true});
+  if(process.getuid()===0){await assert.rejects(run('bash',[installer.pathname,'--upgrade-reviewed'],{env}));return;}
+  let original;
+  if(process.env.CONTROLLER_BASELINE)original=await readFile(process.env.CONTROLLER_BASELINE);
+  else original=(await run('git',['show','f0f060e4585f4116a31d2bb53fd3c2736d1e201a:devices/surface-go2/pending/chromium-controller/faceboard-chromium.mjs'],{encoding:'buffer'})).stdout;
+  assert.equal(createHash('sha256').update(original).digest('hex'),'4830ea48317a15b1d00b8a480b16d72b2424cd994bfbde84b77cc69418b22f47');
+  await writeFile(dest,'unknown');await assert.rejects(run('bash',[installer.pathname,'--upgrade-reviewed'],{env}));assert.equal(await readFile(dest,'utf8'),'unknown');
+  await writeFile(dest,original);
+  await assert.rejects(run('bash',[installer.pathname,'--apply'],{env}));
+  const {stdout}=await run('bash',[installer.pathname,'--upgrade-reviewed'],{env});
+  const backup=stdout.match(/Controller backup: (.*)/u)?.[1];assert.ok(backup);
+  assert.deepEqual(await readFile(backup),original);assert.deepEqual(await readFile(dest),await readFile(src));
+  assert.ok((await readFile(join(home,'.local/bin/capability-server.mjs'),'utf8')).includes('startCapabilityServer'));
 });
