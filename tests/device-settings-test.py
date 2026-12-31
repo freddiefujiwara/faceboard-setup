@@ -27,6 +27,10 @@ class DeviceSettingsTests(unittest.TestCase):
             guard = patch.object(settings, "read_levels", return_value={})
             guard.start()
             self.addCleanup(guard.stop)
+        if not self._testMethodName.startswith("test_os_theme"):
+            guard = patch.object(settings, "read_os_theme", return_value=None)
+            guard.start()
+            self.addCleanup(guard.stop)
 
     def test_typed_networks_parse_and_sort(self):
         self.assertEqual(settings.fields(r"a\:b:xy\\z"), ["a:b", "xy\\z"])
@@ -241,6 +245,60 @@ class DeviceSettingsTests(unittest.TestCase):
                     settings.handle({"action": action})
         with patch.object(settings, "unit_active", return_value=True), patch.object(settings, "wifi_available", return_value=True), patch.object(settings.shutil, "which", return_value="/usr/bin/tool"), patch.dict(os.environ, {"FACEBOARD_SETTINGS_KIOSK_READY": "0"}):
             self.assertFalse(settings.capabilities()["kiosk"])
+
+
+    def test_os_theme_read_set_rollback_and_status(self):
+        store = {"color-scheme": "default", "gtk-theme": "Yaru-dark"}
+        fail_gtk = []
+        def fake_run(args, timeout=6):
+            self.assertEqual(args[:2], ["gsettings", args[1]])
+            self.assertEqual(args[2], "org.gnome.desktop.interface")
+            if args[1] == "get":
+                return subprocess.CompletedProcess([], 0, f"'{store[args[3]]}'\n")
+            if args[3] == "gtk-theme" and fail_gtk:
+                return subprocess.CompletedProcess([], 1, "")
+            store[args[3]] = args[4]
+            return subprocess.CompletedProcess([], 0, "")
+        with tempfile.TemporaryDirectory() as td:
+            themes = Path(td)
+            (themes / "Yaru-dark").mkdir()
+            with patch.object(settings, "run", side_effect=fake_run), patch.object(settings, "THEME_DIRS", (themes,)):
+                self.assertEqual(settings.os_theme_state(), "dark")  # default + -dark GTK theme
+                store["gtk-theme"] = "Yaru"
+                self.assertEqual(settings.os_theme_state(), "light")
+                store["color-scheme"] = "prefer-dark"
+                self.assertEqual(settings.os_theme_state(), "dark")
+                store["color-scheme"] = "prefer-light"
+                self.assertEqual(settings.os_theme_state(), "light")
+                self.assertEqual(settings.handle({"action": "osTheme", "theme": "dark"}), {"ok": True, "osTheme": "dark"})
+                self.assertEqual(store, {"color-scheme": "prefer-dark", "gtk-theme": "Yaru-dark"})
+                self.assertEqual(settings.set_os_theme("dark"), "dark")  # already -dark, kept
+                self.assertEqual(settings.handle({"action": "osTheme", "theme": "light"}), {"ok": True, "osTheme": "light"})
+                self.assertEqual(store, {"color-scheme": "prefer-light", "gtk-theme": "Yaru"})
+                store["gtk-theme"] = "Adwaita"  # no Adwaita-dark installed here
+                self.assertEqual(settings.set_os_theme("dark"), "dark")
+                self.assertEqual(store["gtk-theme"], "Yaru-dark")
+                self.assertEqual(settings.gtk_theme_for("light", "Yaru"), "Yaru")
+                with self.assertRaises(ValueError):
+                    settings.handle({"action": "osTheme", "theme": "sepia"})
+                # A failed GTK write restores the previous color scheme.
+                store.update({"color-scheme": "prefer-light", "gtk-theme": "Yaru"})
+                fail_gtk.append(True)
+                with self.assertRaises(RuntimeError):
+                    settings.set_os_theme("dark")
+                self.assertEqual(store["color-scheme"], "prefer-light")
+                fail_gtk.clear()
+                store["color-scheme"] = "bogus"
+                with self.assertRaises(RuntimeError):
+                    settings.os_theme_state()
+            with patch.object(settings, "run", return_value=subprocess.CompletedProcess([], 1, "")):
+                with self.assertRaises(RuntimeError):
+                    settings.gsettings_get("color-scheme")
+                self.assertIsNone(settings.read_os_theme())
+            with patch.object(settings, "read_os_theme", return_value="dark"), patch.object(settings, "capabilities", return_value=dict(CAPS)), patch.object(settings, "networks", return_value=[]), patch.object(settings, "CONFIG", Path(td) / "mode.json"):
+                result = settings.handle({"action": "status"})
+                self.assertEqual(result["osTheme"], "dark")
+                self.assertTrue(result["capabilities"]["osTheme"])
 
 
 if __name__ == "__main__":
