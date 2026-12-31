@@ -1,0 +1,23 @@
+name: Chromium controller regression
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Install Chromium for the isolated test
+        run: |
+          npx --yes playwright@1.65.0 install --with-deps chromium
+          browser=$(find "$HOME/.cache/ms-playwright" -path '*/chrome-linux*/chrome' -type f | head -1)
+          test -x "$browser"
+          echo "CHROMIUM_PATH=$browser" >> "$GITHUB_ENV"
+      - run: node --test tests/chromium-controller.test.mjs
