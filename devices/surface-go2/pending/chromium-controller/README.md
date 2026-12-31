@@ -1,7 +1,7 @@
 # Surface Chromium controller
 
-This is the unchanged controller from the working Surface device.
-Its reviewed SHA-256 is:
+The original unchanged controller was imported from the working Surface
+device. Its baseline SHA-256 was:
 
 ```
 4830ea48317a15b1d00b8a480b16d72b2424cd994bfbde84b77cc69418b22f47
@@ -19,11 +19,17 @@ bash devices/surface-go2/pending/chromium-controller/install.sh --dry-run
 
 The new dedicated capability socket is not part of this baseline import.
 
+The controller now waits for a closed target to disappear from the CDP
+target list. A missing-target error is ignored only if the target is
+independently confirmed gone. The separate close-target module is copied
+with the controller. Other browser actions remain unchanged.
+
 The controller's internal headless regression test launches Chromium,
 uses a local delayed HTTP fixture, observes the navigation status banner,
 and checks that the two-tab count returns to one when going home. CI uses
 a temporary test copy with only the Chromium executable path substituted
-for portability, and verifies the original file hash first. Physical
+for portability, and runs multiple independent fresh profiles. The original source hash
+remains recorded above. Physical
 Wayland, manual mode, audio/OSK and device focus checks are still separate.
 
 Run with a dedicated test environment and no live Faceboard on port 2525:

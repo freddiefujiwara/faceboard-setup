@@ -3,6 +3,7 @@ import { createServer, createConnection } from 'node:net';
 import { createServer as httpServer } from 'node:http';
 import { chmodSync, mkdirSync, rmSync, readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { closeTarget } from './target-close.mjs';
 const home=process.env.HOME,runtime=process.env.XDG_RUNTIME_DIR,start='http://127.0.0.1:2525/';
 const test=process.argv.includes('--test'),sock=join(runtime,'faceboard-chromium.sock');
 function urlOf(value){const u=new URL(value);if(!['https:','http:'].includes(u.protocol)||u.username||u.password)throw Error('Invalid URL');return u.href;}
@@ -38,7 +39,7 @@ if(process.argv[2]==='open'){
  child.stdio[4].on('data',chunk=>{buffer+=chunk.toString();let n;while((n=buffer.indexOf('\0'))>=0){const raw=buffer.slice(0,n);buffer=buffer.slice(n+1);try{const m=JSON.parse(raw);const p=pending.get(m.id);if(p){pending.delete(m.id);clearTimeout(p.timer);if(m.error)p.reject(Error(m.error.message));else p.resolve(m.result);}else for(const f of listeners)f(m);}catch{}}});
  child.stdio[3].on('error',()=>{});child.on('error',()=>process.exit(1));child.on('exit',code=>process.exit(code||1));for(const s of ['SIGTERM','SIGINT'])process.on(s,()=>{child.kill();process.exit(0);});
  async function pages(){return (await call('Target.getTargets')).targetInfos.filter(t=>t.type==='page');}
- async function close(id){if((await pages()).some(p=>p.targetId===id))await call('Target.closeTarget',{targetId:id});}
+ async function close(id){await closeTarget(id,{pages,call});}
  async function load(targetId,url){const {sessionId}=await call('Target.attachToTarget',{targetId,flatten:true});await call('Page.enable',{},sessionId);await call('Page.setLifecycleEventsEnabled',{enabled:true},sessionId);let events=[],check=()=>{};const listener=m=>{if(m.sessionId===sessionId&&m.method==='Page.lifecycleEvent'&&m.params.name==='DOMContentLoaded'){events.push(m.params);check();}};listeners.add(listener);
  try{const result=await call('Page.navigate',{url:urlOf(url)},sessionId);if(result.errorText)throw Error('Navigation failed');if(result.loaderId)await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Page preparation timeout')),20000);check=()=>{if(events.some(e=>e.loaderId===result.loaderId&&e.frameId===result.frameId)){clearTimeout(timer);resolve();}};check();});}finally{listeners.delete(listener);}}
  try{await call('Browser.getVersion');console.log('BROWSER_READY_MS',Date.now()-launchT);let list=await pages();if(!list.length){await call('Target.createTarget',{url:'about:blank'});list=await pages();}const homeId=list[0].targetId;for(const p of list.slice(1))await close(p.targetId);const bootSession=(await call('Target.attachToTarget',{targetId:homeId,flatten:true})).sessionId;const bootDoc=await call('Runtime.evaluate',{expression:'({url:location.href,ready:document.readyState})',returnByValue:true},bootSession).catch(()=>null);const loaded=bootDoc?.result?.value;if(loaded?.url!==start||!['interactive','complete'].includes(loaded?.ready))await load(homeId,start);console.log('HOME_READY_MS',Date.now()-launchT);await call('Target.activateTarget',{targetId:homeId});let externalId=null;

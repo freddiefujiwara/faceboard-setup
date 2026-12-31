@@ -20,4 +20,5 @@ jobs:
           browser=$(find "$HOME/.cache/ms-playwright" -path '*/chrome-linux*/chrome' -type f | head -1)
           test -x "$browser"
           echo "CHROMIUM_PATH=$browser" >> "$GITHUB_ENV"
-      - run: node --test tests/chromium-controller.test.mjs
+      - run: node --test --experimental-test-coverage --test-coverage-include='devices/surface-go2/pending/chromium-controller/target-close.mjs' --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 tests/chromium-target-close.test.mjs
+      - run: FACEBOARD_CONTROLLER_REPEAT=5 node --test tests/chromium-controller.test.mjs
