@@ -29,3 +29,6 @@ bash -n devices/surface-go2/pending/labwc-portal/apply.sh
 bash tests/labwc-portal.sh
 python3 -B tests/settings-controller-mode-test.py
 python3 -B tests/chromium-system-frame-test.py
+
+python3 -B tests/voice-provider-test.py
+bash -n common/voice/install.sh

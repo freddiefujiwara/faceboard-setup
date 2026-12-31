@@ -19,6 +19,7 @@ CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 ENV = {**os.environ, "LC_ALL": "C", "LANG": "C"}
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "faceboard" / "kiosk-mode.json"
 KEYBOARD_CONFIG = CONFIG.with_name("keyboard-mode.json")
+VOICE_KEY_CONFIG = CONFIG.with_name("gemini-key.json")
 BACKLIGHT = Path('/sys/class/backlight')
 KEYBOARD_MODES = ("code", "simple", "none")
 OS_THEMES = ("light", "dark")
@@ -376,6 +377,9 @@ def capabilities():
             "kiosk": enabled and os.environ.get("FACEBOARD_SETTINGS_KIOSK_READY") == "1"
             and unit_active("faceboard-kiosk.service"),
             "restart": enabled and unit_active("faceboard.service")}
+    import voice_provider
+    if voice_provider.available():
+        caps["voice"] = True
     if os.environ.get("FACEBOARD_SETTINGS_OSK_READY") == "1":
         caps["keyboard"] = unit_active("surface-osk.service")
     return caps
@@ -403,6 +407,12 @@ def status(caps, listing=None):
         result["updateStatus"] = update_apply.status()
     if caps.get("keyboard"):
         result["keyboard"] = read_keyboard()
+    if caps.get("voice"):
+        import voice_provider
+        try:
+            result["voice"] = voice_provider.state(VOICE_KEY_CONFIG)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            result["capabilities"]["voice"] = False
     return result
 
 
@@ -445,6 +455,10 @@ def handle(request):
             result["updates"]["updateable"] = update_apply.available(result["updates"]["user"])
         return result
     caps = capabilities()
+    if action == "voice" and caps.get("voice"):
+        import voice_provider
+        voice = voice_provider.switch(request, VOICE_KEY_CONFIG, write_config)
+        return {"ok": True, "capabilities": caps, "voice": voice}
     if action == "status":
         return status(caps)
     if action == "scan" and caps["wifi"]:

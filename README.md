@@ -181,3 +181,21 @@ See [device settings](common/pending/settings/README.md).
 The command handles Wi-Fi, kiosk mode and Faceboard restart. It is an
 opt-in template. No settings command or kiosk integration is installed
 by the default setup. A real-device test is still required.
+
+## Optional Gemini Live voice
+
+Keep the existing Muse service. Install the separately packaged
+`faceboard-gemini` adapter in the user's voice npm directory.
+On the desktop install `pulseaudio-utils` if `parec` and `pacat` are
+missing. This only adds the optional voice service:
+
+```sh
+npm install --prefix ~/.local/share/faceboard-voice /path/to/faceboard-gemini-0.1.0.tgz
+faceboard-setup voice --apply
+```
+
+Install a Faceboard build with the voice settings screen and this
+setup helper. Open Faceboard settings, choose Gemini Live, paste your
+API key, and save. To switch back, choose Muse and save.
+The script does not change your Muse pairing or start Gemini.
+Only one voice service runs at a time.
