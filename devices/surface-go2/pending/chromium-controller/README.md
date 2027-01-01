@@ -66,3 +66,13 @@ Normal-mode registration uses the exact loader returned by Page.navigate.
 Initial Wayland focus is not required for registration; focus is required
 before and after every read. Fixed MANUAL_PUBLIC_* diagnostics contain no
 URLs, tab IDs, credentials, page content or exceptions.
+
+### Normal browser tab focus
+
+In manual (non-kiosk) mode the same fixed `FOCUS_HOME` and
+`FOCUS_EXTERNAL` socket commands switch to the existing Faceboard home
+tab or the last tab explicitly opened via the controller. The controller
+only tracks a newly created target whose URL matches the opening request.
+It neither navigates nor closes tabs on focus; unknown or missing tabs
+return an error. Tracking for focus never grants public-page reading or
+exposes target IDs, URLs, browser contents or credentials to Gemini.
