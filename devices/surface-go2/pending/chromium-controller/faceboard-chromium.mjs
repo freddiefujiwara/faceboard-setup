@@ -28,13 +28,55 @@ if(process.argv[2]==='open'){
  const config=()=>localConfig(home);
  const diagnose=code=>console.log("MANUAL_PUBLIC_"+code);
  const call=(...args)=>{if(!manualCall)throw Error('Browser unavailable');return manualCall(...args);};
+ // Focus only the exact Faceboard home or a tab opened by this controller.
+ // Target metadata stays local: this does not register the page for reading,
+ // return a page URL, inspect its contents, close a tab or navigate on focus.
+ let manualHomeId=null,manualExternalId=null;
+ async function manualPages(){
+   if(!await manualReady||!manualCall)throw Error('Browser unavailable');
+   return (await call('Target.getTargets')).targetInfos.filter(t=>t.type==='page');
+ }
+ async function focusManual(command){
+   const pages=await manualPages();let targetId;
+   if(command==='FOCUS_HOME'){
+     const homes=pages.filter(t=>t.url===start);
+     targetId=homes.find(t=>t.targetId===manualHomeId)?.targetId;
+     if(!targetId&&homes.length===1)targetId=homes[0].targetId;
+     if(!targetId)throw Error('Faceboard tab unavailable');
+     manualHomeId=targetId;
+   }else{
+     targetId=pages.find(t=>t.targetId===manualExternalId)?.targetId;
+     if(!targetId||targetId===manualHomeId)throw Error('External tab unavailable');
+   }
+   await call('Target.activateTarget',{targetId});
+ }
+ async function rememberManualExternal(url,before){
+   manualExternalId=null;
+   if(url===start||!before)return;
+   // The normal-mode opener still uses its existing authorized public
+   // tracker or Chromium CLI. Recognize only one newly created exact target.
+   for(let i=0;i<15;i++){
+     const matches=(await manualPages()).filter(t=>!before.has(t.targetId)&&t.url===url);
+     if(matches.length===1){manualExternalId=matches[0].targetId;return;}
+     if(matches.length>1)return;
+     await new Promise(r=>setTimeout(r,100));
+   }
+ }
  const manualServer=createServer({allowHalfOpen:true},c=>{let data='';c.setTimeout(5000,()=>c.destroy());c.on('error',()=>{});c.on('data',d=>{data+=d;if(data.length>8192)c.destroy();});c.on('end',()=>{if(c.destroyed)return;c.setTimeout(0);queue=queue.catch(()=>{}).then(async()=>{
    try{
-     const url=urlOf(data.trim());let approved=false;
+     const command=data.trim();
+     if(command==='FOCUS_HOME'||command==='FOCUS_EXTERNAL'){
+       try{await focusManual(command);c.end('OK\n');}catch{c.end('ERROR\n');}
+       return;
+     }
+     const url=urlOf(command);let approved=false;
+     const before=manual?await manualPages().then(p=>new Set(p.map(t=>t.targetId))).catch(()=>null):new Set();
+     manualExternalId=null;
      try{manualPublic({call,config}).approved(url);approved=true;}catch{}
      if(!manual&&!approved){launchManual(url);}
      else if(approved){if(!manual)launchManual(start);try{if(!await manualReady||!tracker)throw Error('Browser unavailable');await tracker.open(url);}catch{diagnose("OPEN_FALLBACK");tracker?.clear();const child=spawn('/snap/bin/chromium',[...manualArgs,url],{stdio:'ignore'});child.on('error',()=>{});}}
      else{tracker?.clear();const child=spawn('/snap/bin/chromium',[...manualArgs,url],{stdio:'ignore'});child.on('error',()=>{});}
+     await rememberManualExternal(url,before).catch(()=>{manualExternalId=null;});
      console.log('MANUAL_TAB_OPENED');c.end('OK\n');
    }catch{tracker?.clear();c.end('ERROR\n');}
  });});});
@@ -42,9 +84,15 @@ if(process.argv[2]==='open'){
  // The normal browser profile remains unchanged. Only the primary
  // controller-owned browser gets a local debugging pipe; no TCP port.
  function launchManual(url){const child=spawn('/snap/bin/chromium',['--remote-debugging-pipe',...manualArgs,url],{stdio:['ignore','ignore','inherit','pipe','pipe']});manual=child;
- manualCall=browserPipe(child,message=>tracker?.event(message));tracker=manualPublic({call,config,diagnose});const owned=tracker;manualAvailable=false;manualReady=manualCall('Browser.getVersion').then(()=>manualCall('Target.setDiscoverTargets',{discover:true})).then(()=>{manualAvailable=manual===child&&tracker===owned;return manualAvailable;}).catch(()=>{if(tracker===owned){tracker=null;manualAvailable=false;}return false;});console.log('MANUAL_BROWSER_LAUNCHED');
+ manualCall=browserPipe(child,message=>{
+   tracker?.event(message);
+   if(message.method==='Target.targetDestroyed'){
+     if(message.params?.targetId===manualExternalId)manualExternalId=null;
+     if(message.params?.targetId===manualHomeId)manualHomeId=null;
+   }
+ });tracker=manualPublic({call,config,diagnose});const owned=tracker;manualAvailable=false;manualReady=manualCall('Browser.getVersion').then(()=>manualCall('Target.setDiscoverTargets',{discover:true})).then(()=>{manualAvailable=manual===child&&tracker===owned;return manualAvailable;}).catch(()=>{if(tracker===owned){tracker=null;manualAvailable=false;}return false;});console.log('MANUAL_BROWSER_LAUNCHED');
  child.once('error',()=>{if(manual===child){manual=null;manualCall=null;tracker=null;manualAvailable=false;}clearInterval(idle);process.exit(1);});
- child.once('exit',()=>{if(manual===child){tracker?.clear();manual=null;manualCall=null;tracker=null;manualAvailable=false;}if(shuttingDown)process.exit(0);console.log('MANUAL_BROWSER_CLOSED');});}
+ child.once('exit',()=>{if(manual===child){tracker?.clear();manualHomeId=null;manualExternalId=null;manual=null;manualCall=null;tracker=null;manualAvailable=false;}if(shuttingDown)process.exit(0);console.log('MANUAL_BROWSER_CLOSED');});}
  try{
    const capability=startCapabilityServer(runtime,{config:()=>{const c=config();return {...c,tools:{},publicPages:manualAvailable?c.publicPages:undefined};},snapshot:()=>tracker?.snapshot(),call,read:async args=>{try{return await readAnonymousText(args);}catch{diagnose("ANON_FAILED");throw Error("Public read unavailable");}},open:async()=>{throw Error('Not available in manual mode');}});
    capability.on('error',()=>{});
@@ -52,7 +100,7 @@ if(process.argv[2]==='open'){
  launchManual(start);
  const stop=()=>{if(shuttingDown)return;shuttingDown=true;clearInterval(idle);if(manual)manual.kill('SIGTERM');else process.exit(0);};
  process.once('SIGTERM',stop);process.once('SIGINT',stop);
- process.on('SIGUSR2',()=>{if(shuttingDown)return;tracker?.clear();if(!manual){launchManual('about:blank');return;}const child=spawn('/snap/bin/chromium',[...manualArgs,'--new-window','about:blank'],{stdio:'ignore'});child.on('error',()=>{});});
+ process.on('SIGUSR2',()=>{if(shuttingDown)return;tracker?.clear();manualExternalId=null;if(!manual){launchManual('about:blank');return;}const child=spawn('/snap/bin/chromium',[...manualArgs,'--new-window','about:blank'],{stdio:'ignore'});child.on('error',()=>{});});
  await new Promise(()=>{});
  }
  const launchT=Date.now();const child=spawn('/snap/bin/chromium',['--remote-debugging-pipe','--user-data-dir='+profile,'--no-first-run','--no-default-browser-check','--disable-session-crashed-bubble','--overscroll-history-navigation=0','--disable-features=OverscrollHistoryNavigation,TouchpadOverscrollHistoryNavigation',...(test?['--headless']:[...(kiosk?['--kiosk']:[]),'--ozone-platform=wayland']),test?'about:blank':start],{stdio:['ignore','ignore','inherit','pipe','pipe']});

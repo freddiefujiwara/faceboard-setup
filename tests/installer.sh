@@ -46,7 +46,7 @@ echo 'Unexpected admin package install during CI' >&2
 exit 2
 SH
 chmod +x "$tmp/bin/systemctl" "$tmp/bin/sudo"
-bash install.sh --dry-run | grep -q 'Faceboard Setup 0.1.16'
+bash install.sh --dry-run | grep -q 'Faceboard Setup 0.1.17'
 [[ -z "$(ls -A "$HOME")" ]]
 if bash install.sh --unknown; then exit 1; fi
 mkdir -p "$HOME/.config/systemd/user"
