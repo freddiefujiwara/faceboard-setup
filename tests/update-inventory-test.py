@@ -31,6 +31,18 @@ class InventoryTests(unittest.TestCase):
             self.assertIsNone(inv.installed_package("faceboard-ui", root))
         self.assertIsNotNone(inv.installed_package("faceboard-setup", None))
 
+    def test_separate_voice_install(self):
+        with tempfile.TemporaryDirectory() as td:
+            home=Path(td)
+            package=home / ".local/share/faceboard-voice/node_modules/faceboard-gemini/package.json"
+            package.parent.mkdir(parents=True)
+            package.write_text('{"name":"faceboard-gemini","version":"0.1.15"}')
+            with patch.object(inv.Path,"home",return_value=home):
+                self.assertEqual(inv.installed_package("faceboard-gemini",None),"0.1.15")
+                self.assertNotIn("faceboard-gemini",inv.PACKAGES)
+                package.write_text('{"name":"wrong","version":"0.1.15"}')
+                self.assertIsNone(inv.installed_package("faceboard-gemini",None))
+
     def test_hoisted_install(self):
         with tempfile.TemporaryDirectory() as td:
             root=Path(td)/"node_modules"/"faceboard"

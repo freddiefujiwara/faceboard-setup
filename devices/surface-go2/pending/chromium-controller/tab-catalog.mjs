@@ -8,16 +8,19 @@ export function publicTabOrigin(value,registered=[]){
   return u.origin;
  }catch{return null;}
 }
-export function tabCatalog({pages,activate,registered=()=>[],verify=resolvePublic}){
+export function tabCatalog({pages,activate,registered=()=>[],verify=resolvePublic,diagnose=()=>{}}){
  let next=1;
  const known=new Map();
  const label=(url)=>publicTabOrigin(url,registered());
  async function remember(id,url){
   const origin=label(url);
-  if(!origin||known.has(id)||known.size>=20||next>999999)return;
-  try{await verify(new URL(origin).hostname);}catch{return;}
+  if(!origin){diagnose('CATALOG_INELIGIBLE');return;}
   if(known.has(id)||known.size>=20||next>999999)return;
-  known.set(id,{number:next++,origin,url});
+  let timer;try{await Promise.race([verify(new URL(origin).hostname),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('DNS timeout')),2000);})]);}
+  catch{diagnose('CATALOG_DNS_UNVERIFIED');return;}finally{clearTimeout(timer);}
+  if(known.has(id)||known.size>=20||next>999999)return;
+  if(!(await pages()).some(t=>t.targetId===id&&t.url===url)||label(url)!==origin){diagnose('CATALOG_TARGET_CHANGED');return;}
+  known.set(id,{number:next++,origin,url});diagnose('CATALOG_REGISTERED');
  }
  function forget(id){known.delete(id);}
  function changed(id,url){if(known.has(id)&&known.get(id).url!==url)forget(id);}

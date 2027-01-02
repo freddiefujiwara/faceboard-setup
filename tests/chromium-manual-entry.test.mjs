@@ -19,10 +19,12 @@ test('normal-mode controller CLI and helper through actual browser and Unix sock
  const controller=join(home,'controller.mjs');
  let text=await readFile(new URL('faceboard-chromium.mjs',src),'utf8');
  // Only portability and deterministic network fixtures in a private test copy.
- text=text.replaceAll("'/snap/bin/chromium'",JSON.stringify(chromium)).replaceAll("'--ozone-platform=wayland'","'--no-sandbox','--disable-dev-shm-usage','--no-proxy-server','--host-resolver-rules=MAP example.com ~NOTFOUND'").replace("manualPublic,browserPipe }","manualPublic,fixturePipe as browserPipe }").replace("'./manual-public.mjs'","'./manual-fixtures.mjs'");
+ text=text.replaceAll("'/snap/bin/chromium'",JSON.stringify(chromium)).replaceAll("'--ozone-platform=wayland'","'--no-sandbox','--disable-dev-shm-usage','--no-proxy-server','--host-resolver-rules=MAP example.com ~NOTFOUND, MAP example.org ~NOTFOUND'").replace("manualPublic,browserPipe }","manualPublic,fixturePipe as browserPipe }").replace("'./manual-public.mjs'","'./manual-fixtures.mjs'");
  text=text.replace("readAnonymousText(args)",`readAnonymousText({...args,fetch:async()=>({mime:"text/html",text:"<main><h1>Public fixture</h1></main>"})})`);
  await writeFile(controller,text);
- for(const module of ['target-close.mjs','public-text.mjs','manual-public.mjs','tab-catalog.mjs'])await copyFile(new URL(module,src),join(home,module));
+ for(const module of ['target-close.mjs','public-text.mjs','manual-public.mjs','tab-catalog.mjs','manual-targets.mjs'])await copyFile(new URL(module,src),join(home,module));
+ const catalogFile=join(home,'tab-catalog.mjs');
+ await writeFile(catalogFile,(await readFile(catalogFile,'utf8')).replace('verify=resolvePublic','verify=async()=>\"93.184.216.1\"'));
  const capability=(await readFile(new URL('capability-server.mjs',src),'utf8')).replace('read=readAnonymousText','read=args=>readAnonymousText({...args,fetch:async()=>({mime:"text/html",text:"<main><h1>Public fixture</h1></main>"})})');
  await writeFile(join(home,'capability-server.mjs'),capability);
  await writeFile(join(home,'manual-fixtures.mjs'),`
@@ -31,7 +33,7 @@ export {manualPublic} from './manual-public.mjs';
 export function fixturePipe(child,onEvent){
  const raw=browserPipe(child,m=>{onEvent(m);if(m.method==='Fetch.requestPaused')void raw('Fetch.fulfillRequest',{requestId:m.params.requestId,responseCode:200,responseHeaders:[{name:'Content-Type',value:'text/html'}],body:Buffer.from('<h1>Private browser fixture</h1>').toString('base64')},m.sessionId);});
  return async(method,params={},sessionId)=>{
-  if(method==='Page.navigate'&&params.url?.startsWith('https://example.com'))await raw('Fetch.enable',{patterns:[{urlPattern:'*'}]},sessionId);
+  if(method==='Page.navigate'&&['https://example.com/','https://example.org/'].some(prefix=>params.url?.startsWith(prefix)))await raw('Fetch.enable',{patterns:[{urlPattern:'*'}]},sessionId);
   return raw(method,params,sessionId);
  };
 }
@@ -53,7 +55,11 @@ export function fixturePipe(child,onEvent){
  assert.deepEqual(await run('read-public'),{ok:true,text:'Public fixture'});
  await exec(process.execPath,[controller,'open','https://example.com/?token=FIXTURE'],{env,timeout:20000});
  await assert.rejects(run('read-public'));
+ await exec(process.execPath,[controller,'open','https://example.org/'],{env,timeout:20000});
+ assert.deepEqual((await run('list-tabs')).tabs,[{number:1,host:'example.org'}]);
+ assert.deepEqual(await run('select-tab','1'),{ok:true,focused:1});
  assert.ok(!logs.includes('FIXTURE'));
+ assert.ok(!logs.includes('example.org'));
 });
 
 test('normal mode tab focus: actual browser, existing home and newly opened local search tab',{timeout:90000},async t=>{
@@ -65,7 +71,7 @@ test('normal mode tab focus: actual browser, existing home and newly opened loca
  let text=await readFile(new URL('faceboard-chromium.mjs',src),'utf8');
  text=text.replaceAll("'/snap/bin/chromium'",JSON.stringify(chromium)).replaceAll("'--ozone-platform=wayland'", "'--no-sandbox','--disable-dev-shm-usage','--no-proxy-server'"+(process.env.MANUAL_HEADFUL?'':",'--headless'"));
  await writeFile(controller,text);
- for(const module of ['target-close.mjs','public-text.mjs','capability-server.mjs','manual-public.mjs','tab-catalog.mjs'])await copyFile(new URL(module,src),join(home,module));
+ for(const module of ['target-close.mjs','public-text.mjs','capability-server.mjs','manual-public.mjs','tab-catalog.mjs','manual-targets.mjs'])await copyFile(new URL(module,src),join(home,module));
  const visibility=new Map(),loads=new Map();
  const fixture=createServer((req,res)=>{
    const url=new URL(req.url,'http://127.0.0.1');
@@ -88,6 +94,7 @@ test('normal mode tab focus: actual browser, existing home and newly opened loca
  const until=async fn=>{for(let i=0;i<100;i++){if(await fn())return;await new Promise(r=>setTimeout(r,100));}throw Error('Timed out: '+logs.slice(-1500));};
  await until(()=>visibility.get('home')===true);
  await exec(focus,['home'],{env,timeout:5000});
+ await exec(process.execPath,[controller,'open','http://127.0.0.1:2525/'],{env,timeout:20000});
  await assert.rejects(exec(focus,['external'],{env,timeout:5000}));
  await exec(process.execPath,[controller,'open','http://127.0.0.1:2525/search/fixture'],{env,timeout:20000});
  await until(()=>visibility.get('external')===true);
