@@ -12,7 +12,7 @@ test('numbered tabs track only explicit public exact targets, never titles, URLs
  await t.select(2);assert.deepEqual(activated,['id2']);
  pages[1].url='https://another.org/';await assert.rejects(t.select(2));assert.deepEqual(await t.list(),[{number:1,host:'example.org'}]);
  t.changed('id1','https://private.example.org/');assert.deepEqual(await t.list(),[]);
- await t.remember('id3','https://example.org/');pages.push({targetId:'id3',url:'https://example.org/'});assert.deepEqual(await t.list(),[{number:3,host:'example.org'}]);
+ pages.push({targetId:'id3',url:'https://example.org/'});await t.remember('id3','https://example.org/');assert.deepEqual(await t.list(),[{number:3,host:'example.org'}]);
  for(const bad of ['http://example.org/','https://127.0.0.1/','https://host.local/','https://user:pwd@example.org/','https://example.org/#secret','https://private.example.org/'])assert.equal(publicTabOrigin(bad,registered()),null);
 });
 test('new capability only when controller provides catalog and exact request shape',async()=>{

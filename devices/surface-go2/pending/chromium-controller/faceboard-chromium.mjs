@@ -8,6 +8,7 @@ import { startCapabilityServer,localConfig } from './capability-server.mjs';
 import { readAnonymousText } from './public-text.mjs';
 import { manualPublic,browserPipe } from './manual-public.mjs';
 import {tabCatalog} from './tab-catalog.mjs';
+import {chooseHome,isFaceboardHome,openManualTarget} from './manual-targets.mjs';
 const home=process.env.HOME,runtime=process.env.XDG_RUNTIME_DIR,start='http://127.0.0.1:2525/';
 const test=process.argv.includes('--test'),sock=join(runtime,'faceboard-chromium.sock');
 function urlOf(value){const u=new URL(value);if(!['https:','http:'].includes(u.protocol)||u.username||u.password)throw Error('Invalid URL');return u.href;}
@@ -34,23 +35,22 @@ if(process.argv[2]==='open'){
  // return a page URL, inspect its contents, close a tab or navigate on focus.
  let manualHomeId=null,manualExternalId=null;
  async function manualPages(){
-   if(!await manualReady||!manualCall)throw Error('Browser unavailable');
+   if(!await manualReady||!manualCall){diagnose('PIPE_UNAVAILABLE');throw Error('Browser unavailable');}
    return (await call('Target.getTargets')).targetInfos.filter(t=>t.type==='page');
  }
- const catalog=tabCatalog({pages:manualPages,activate:targetId=>call('Target.activateTarget',{targetId}),registered:()=>Object.values(config().tools||{}).map(x=>x?.url)});
+ const catalog=tabCatalog({pages:manualPages,activate:targetId=>call('Target.activateTarget',{targetId}),registered:()=>Object.values(config().tools||{}).map(x=>x?.url),diagnose});
  async function focusManual(command){
    const pages=await manualPages();let targetId;
    if(command==='FOCUS_HOME'){
-     const homes=pages.filter(t=>t.url===start);
-     targetId=homes.find(t=>t.targetId===manualHomeId)?.targetId;
-     if(!targetId&&homes.length===1)targetId=homes[0].targetId;
-     if(!targetId)throw Error('Faceboard tab unavailable');
+     targetId=chooseHome(pages,manualHomeId,start);
+     if(!targetId){diagnose('HOME_MISSING');throw Error('Faceboard tab unavailable');}
      manualHomeId=targetId;
    }else{
      targetId=pages.find(t=>t.targetId===manualExternalId)?.targetId;
-     if(!targetId||targetId===manualHomeId)throw Error('External tab unavailable');
+     if(!targetId||targetId===manualHomeId){diagnose('EXTERNAL_MISSING');throw Error('External tab unavailable');}
    }
    await call('Target.activateTarget',{targetId});
+   diagnose(command==='FOCUS_HOME'?'HOME_FOCUSED':'EXTERNAL_FOCUSED');
  }
  async function rememberManualExternal(url,before){
    manualExternalId=null;
@@ -59,26 +59,44 @@ if(process.argv[2]==='open'){
    // tracker or Chromium CLI. Recognize only one newly created exact target.
    for(let i=0;i<15;i++){
      const matches=(await manualPages()).filter(t=>!before.has(t.targetId)&&t.url===url);
-     if(matches.length===1){manualExternalId=matches[0].targetId;void catalog.remember(manualExternalId,url).catch(()=>{});return;}
-     if(matches.length>1)return;
+     if(matches.length===1){manualExternalId=matches[0].targetId;await catalog.remember(manualExternalId,url);return;}
+     if(matches.length>1){diagnose('TARGET_AMBIGUOUS');return;}
      await new Promise(r=>setTimeout(r,100));
    }
+   diagnose('TARGET_UNCONFIRMED');
  }
  const manualServer=createServer({allowHalfOpen:true},c=>{let data='';c.setTimeout(5000,()=>c.destroy());c.on('error',()=>{});c.on('data',d=>{data+=d;if(data.length>8192)c.destroy();});c.on('end',()=>{if(c.destroyed)return;c.setTimeout(0);queue=queue.catch(()=>{}).then(async()=>{
    try{
      const command=data.trim();
      if(command==='FOCUS_HOME'||command==='FOCUS_EXTERNAL'){
-       try{await focusManual(command);c.end('OK\n');}catch{c.end('ERROR\n');}
+       try{await focusManual(command);c.end('OK\n');}catch{diagnose(command==='FOCUS_HOME'?'HOME_FOCUS_FAILED':'EXTERNAL_FOCUS_FAILED');c.end('ERROR\n');}
        return;
      }
      const url=urlOf(command);let approved=false;
-     const before=manual?await manualPages().then(p=>new Set(p.map(t=>t.targetId))).catch(()=>null):new Set();
-     manualExternalId=null;
-     try{manualPublic({call,config}).approved(url);approved=true;}catch{}
-     if(!manual&&!approved){launchManual(url);}
-     else if(approved){if(!manual)launchManual(start);try{if(!await manualReady||!tracker)throw Error('Browser unavailable');await tracker.open(url);}catch{diagnose("OPEN_FALLBACK");tracker?.clear();const child=spawn('/snap/bin/chromium',[...manualArgs,url],{stdio:'ignore'});child.on('error',()=>{});}}
-     else{tracker?.clear();const child=spawn('/snap/bin/chromium',[...manualArgs,url],{stdio:'ignore'});child.on('error',()=>{});}
-     await rememberManualExternal(url,before).catch(()=>{manualExternalId=null;});
+     if(!manual)launchManual(start);
+     if(!await manualReady||!manualCall){diagnose('PIPE_UNAVAILABLE');throw Error('Browser unavailable');}
+     // A request to open home should reuse an existing local home (including
+     // duplicates), rather than create a further duplicate via Chromium CLI.
+     if(isFaceboardHome(url,start)){
+       const existing=chooseHome(await manualPages(),manualHomeId,start);
+       if(existing){await focusManual('FOCUS_HOME');c.end('OK\n');return;}
+       manualHomeId=await openManualTarget(url,{call,pages:manualPages,diagnose});
+       if(!manualHomeId)throw Error('Faceboard tab unavailable');
+     }else{
+       const before=new Set((await manualPages()).map(t=>t.targetId));
+       manualExternalId=null;
+       try{manualPublic({call,config}).approved(url);approved=true;}catch{}
+       if(approved){
+         if(!tracker)throw Error('Browser unavailable');
+         await tracker.open(url);
+         await rememberManualExternal(url,before);
+       }else{
+         tracker?.clear();
+         manualExternalId=await openManualTarget(url,{call,pages:manualPages,diagnose});
+         if(manualExternalId)await catalog.remember(manualExternalId,url);
+       }
+       if(!manualExternalId)throw Error('External target unavailable');
+     }
      console.log('MANUAL_TAB_OPENED');c.end('OK\n');
    }catch{tracker?.clear();c.end('ERROR\n');}
  });});});
@@ -94,7 +112,7 @@ if(process.argv[2]==='open'){
      if(message.params?.targetId===manualExternalId)manualExternalId=null;
      if(message.params?.targetId===manualHomeId)manualHomeId=null;
    }
- });tracker=manualPublic({call,config,diagnose});const owned=tracker;manualAvailable=false;manualReady=manualCall('Browser.getVersion').then(()=>manualCall('Target.setDiscoverTargets',{discover:true})).then(()=>{manualAvailable=manual===child&&tracker===owned;return manualAvailable;}).catch(()=>{if(tracker===owned){tracker=null;manualAvailable=false;}return false;});console.log('MANUAL_BROWSER_LAUNCHED');
+ });tracker=manualPublic({call,config,diagnose});const owned=tracker;manualAvailable=false;manualReady=manualCall('Browser.getVersion').then(()=>manualCall('Target.setDiscoverTargets',{discover:true})).then(async()=>{manualAvailable=manual===child&&tracker===owned;if(manualAvailable){diagnose('PIPE_READY');const pages=(await call('Target.getTargets')).targetInfos;manualHomeId=chooseHome(pages,manualHomeId,start);}return manualAvailable;}).catch(()=>{if(tracker===owned){tracker=null;manualAvailable=false;}return false;});console.log('MANUAL_BROWSER_LAUNCHED');
  child.once('error',()=>{if(manual===child){manual=null;manualCall=null;tracker=null;manualAvailable=false;}clearInterval(idle);process.exit(1);});
  child.once('exit',()=>{if(manual===child){tracker?.clear();catalog.clear();manualHomeId=null;manualExternalId=null;manual=null;manualCall=null;tracker=null;manualAvailable=false;}if(shuttingDown)process.exit(0);console.log('MANUAL_BROWSER_CLOSED');});}
  try{

@@ -102,3 +102,21 @@ accepted. The temporary scope is reconstructed per request and the
 existing anonymous fetch bounds still apply. The controller never
 reads the ordinary Chromium DOM or moves its existing tabs for this
 operation. No arbitrary link following is implemented.
+
+Manual-mode recovery: the home target is remembered during private-pipe
+startup. If multiple exact local Faceboard home tabs exist, the controller
+prefers the remembered target or deterministically chooses one existing
+home. Opening the home URL focuses that target instead of opening a
+duplicate. It does not close any existing tabs.
+
+For new ordinary external pages, the controller creates a fresh CDP page
+target, explicitly navigates it and verifies that exact target's URL
+before tracking it. No CLI tab-diff guessing and no unrelated manual tab
+adoption. Redirected, failed, nonpublic or DNS-unverified targets are not
+registered in the numbered tab catalog. Reading authorization remains
+separate. The existing fixed home and external focus helpers remain.
+
+Fixed MANUAL_PUBLIC_* codes distinguish pipe readiness, missing home,
+focus success/failure, exact target confirmation, URL change, unconfirmed
+target, catalog registration, ineligible URL and DNS failure. They
+contain no target ID, URL, credentials or page data.
