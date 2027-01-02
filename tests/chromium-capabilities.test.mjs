@@ -83,3 +83,18 @@ test('private config mode and actual dedicated socket response never echo URL',a
   assert.deepEqual(await run('open-registered','Calendar'),{ok:true,opened:true});
   assert.deepEqual(await run('read-public'),{ok:true,text:'fixture'});
 });
+
+test('new capability helper socket uses fixed number and one explicit public root',async t=>{
+ const home=await mkdtemp(join(tmpdir(),'faceboard-browse-sock-'));t.after(()=>rm(home,{recursive:true,force:true}));
+ let selected;
+ const server=startCapabilityServer(home,{config:()=>({}),tabs:()=>({list:async()=>[{number:3,host:'example.org'}],select:async n=>{selected=n;}}),publicBrowse:()=>({version:1}),read:async args=>{assert.equal(args.url,'https://example.org/');return 'public fixture';}});
+ await once(server,'listening');t.after(()=>server.close());
+ const helper=new URL('../common/capabilities/faceboard-capability',import.meta.url);
+ const env={...process.env,XDG_RUNTIME_DIR:home,XDG_CONFIG_HOME:home};
+ const run=async(...args)=>JSON.parse((await promisify(execFile)(helper.pathname,args,{env,timeout:10000})).stdout);
+ const caps=await run('discover');assert.equal(caps.browserTabs,true);assert.equal(caps.readPublicSite,true);
+ assert.deepEqual(await run('list-tabs'),{ok:true,tabs:[{number:3,host:'example.org'}]});
+ assert.deepEqual(await run('select-tab','3'),{ok:true,focused:3});assert.equal(selected,3);
+ assert.deepEqual(await run('read-public-site','https://example.org/'),{ok:true,text:'public fixture'});
+ await assert.rejects(run('read-public-site','https://example.org/?token=FIXTURE'));
+});

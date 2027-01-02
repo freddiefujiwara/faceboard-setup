@@ -22,7 +22,7 @@ test('normal-mode controller CLI and helper through actual browser and Unix sock
  text=text.replaceAll("'/snap/bin/chromium'",JSON.stringify(chromium)).replaceAll("'--ozone-platform=wayland'","'--no-sandbox','--disable-dev-shm-usage','--no-proxy-server','--host-resolver-rules=MAP example.com ~NOTFOUND'").replace("manualPublic,browserPipe }","manualPublic,fixturePipe as browserPipe }").replace("'./manual-public.mjs'","'./manual-fixtures.mjs'");
  text=text.replace("readAnonymousText(args)",`readAnonymousText({...args,fetch:async()=>({mime:"text/html",text:"<main><h1>Public fixture</h1></main>"})})`);
  await writeFile(controller,text);
- for(const module of ['target-close.mjs','public-text.mjs','manual-public.mjs'])await copyFile(new URL(module,src),join(home,module));
+ for(const module of ['target-close.mjs','public-text.mjs','manual-public.mjs','tab-catalog.mjs'])await copyFile(new URL(module,src),join(home,module));
  const capability=(await readFile(new URL('capability-server.mjs',src),'utf8')).replace('read=readAnonymousText','read=args=>readAnonymousText({...args,fetch:async()=>({mime:"text/html",text:"<main><h1>Public fixture</h1></main>"})})');
  await writeFile(join(home,'capability-server.mjs'),capability);
  await writeFile(join(home,'manual-fixtures.mjs'),`
@@ -65,7 +65,7 @@ test('normal mode tab focus: actual browser, existing home and newly opened loca
  let text=await readFile(new URL('faceboard-chromium.mjs',src),'utf8');
  text=text.replaceAll("'/snap/bin/chromium'",JSON.stringify(chromium)).replaceAll("'--ozone-platform=wayland'", "'--no-sandbox','--disable-dev-shm-usage','--no-proxy-server'"+(process.env.MANUAL_HEADFUL?'':",'--headless'"));
  await writeFile(controller,text);
- for(const module of ['target-close.mjs','public-text.mjs','capability-server.mjs','manual-public.mjs'])await copyFile(new URL(module,src),join(home,module));
+ for(const module of ['target-close.mjs','public-text.mjs','capability-server.mjs','manual-public.mjs','tab-catalog.mjs'])await copyFile(new URL(module,src),join(home,module));
  const visibility=new Map(),loads=new Map();
  const fixture=createServer((req,res)=>{
    const url=new URL(req.url,'http://127.0.0.1');

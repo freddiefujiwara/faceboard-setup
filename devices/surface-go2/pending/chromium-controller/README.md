@@ -76,3 +76,29 @@ only tracks a newly created target whose URL matches the opening request.
 It neither navigates nor closes tabs on focus; unknown or missing tabs
 return an error. Tracking for focus never grants public-page reading or
 exposes target IDs, URLs, browser contents or credentials to Gemini.
+
+### Numbered tabs (manual mode only)
+
+The optional capability socket can enumerate up to 20 ordinary HTTPS
+tabs explicitly opened through Faceboard and identified as a newly created
+exact target. It returns only stable tab numbers and hostnames, never target
+IDs, full URLs, titles, profile data or page text. Existing manually opened
+tabs, local pages, registered tool origins, query/fragment URLs and changed
+or closed tabs are not listed. Selecting a number only activates the
+known existing tab. Home/external focus and kiosk two-tab behavior are
+unchanged. Reading remains restricted to configured exact public pages via
+the separate anonymous reader; tab registration is not read authorization.
+
+A reviewed upgrade must install the updated capability helper separately
+after reviewing its exact old version; preserve the old helper and
+capability-server.mjs for rollback. No automatic restart.
+
+An optional one-shot anonymous site read is distinct from active-tab
+reading. In manual mode, with a valid local capability configuration,
+a user may explicitly request the root of a public HTTPS site without
+adding it to the persistent publicPages list. No paths, queries,
+fragments, registered tool origins, private addresses or redirects are
+accepted. The temporary scope is reconstructed per request and the
+existing anonymous fetch bounds still apply. The controller never
+reads the ordinary Chromium DOM or moves its existing tabs for this
+operation. No arbitrary link following is implemented.

@@ -92,3 +92,43 @@ and [download/export](https://developers.google.com/workspace/drive/api/guides/m
 
 Tests use synthetic data only, including an actual local Unix socket
 and an injected mock Drive transport. No live credentials are used.
+
+### Optional manual browser additions
+
+A reviewed, matching controller can advertise `browser_tabs` and
+`read_public_site`. The corresponding fixed commands are `list-tabs`,
+`select-tab NUMBER`, and `read-public-site https://example.org/`.
+Explicitly request the tab list or say its exact number in the current
+turn. Only known controller-opened public HTTPS tabs appear, with a
+stable number and hostname, not their full URLs or titles.
+
+A one-time site read requires the exact site hostname/root in the current
+explicit user request. It is limited to a single HTTPS origin root
+(no paths, credentials, ports, query or fragment; a private magic-link
+token can also be in a path). The controller refuses registered tool
+origins, local/private or unverifiable DNS, redirects and non-text/HTML
+content. It uses the existing anonymous reader with a pinned public IPv4,
+bounded response and disposable network-blocked parser, not the user's
+browser profile. Approval is scoped to that request and is not saved.
+No existing allowlist entry is added or removed and no tab is navigated.
+Existing registered exact public-page reads remain unchanged.
+
+For the reviewed previous helper only, run
+`bash common/capabilities/install.sh --upgrade-reviewed` after reviewing
+the diff. The previous helper is copied to a private backup before swap.
+No service is restarted. Normal `--apply` still refuses different files.
+
+For a normal article or documentation path, review the exact public URL
+and add it to the existing local `publicPages` array (file mode 0600;
+merge with existing configuration, never replace its other fields). For
+example, append `https://example.org/docs/guide` to the array. Open that
+exact URL using Faceboard, then ask 「今の公開ページの内容を読んで」.
+The existing anonymous checks still apply: no redirects, no credentials,
+no query/fragment, no private addresses, and the active approved target
+must be unchanged. Avoid registering login/magic-link addresses.
+
+A future extension may support an explicitly approved short-lived public
+origin scope, with an independently validated path policy, visible
+link destinations, per-navigation DNS/redirect checks and a fresh
+explicit user action. In particular a token may be in a path as well as
+in a query string, so arbitrary links are not included in this release.

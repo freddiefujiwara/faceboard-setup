@@ -89,6 +89,39 @@ def read_public():
         raise ValueError("Public boundary not verified")
     return {"ok": True, "text": clean_text(result["text"])}
 
+def read_public_site(url):
+    if not isinstance(url, str) or not re.fullmatch(r"https://[a-z0-9.-]{1,253}/", url):
+        raise ValueError("Public site root required")
+    result = browser_request("read_public_site", url=url)
+    if set(result) != {"version", "ok", "public", "source", "text"} or result["public"] is not True or result["source"] != "anonymous":
+        raise ValueError("Public boundary not verified")
+    return {"ok": True, "text": clean_text(result["text"])}
+
+def tab_number(value):
+    if not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= 999999:
+        raise ValueError("Invalid tab number")
+    return value
+
+def list_tabs():
+    result = browser_request("list_tabs")
+    if set(result) != {"version", "ok", "tabs"} or not isinstance(result["tabs"], list) or len(result["tabs"]) > 20:
+        raise ValueError("Invalid tabs")
+    seen = set()
+    for row in result["tabs"]:
+        if not isinstance(row, dict) or set(row) != {"number", "host"} or not isinstance(row["host"], str) or not re.fullmatch(r"[a-z0-9.-]{1,253}", row["host"]):
+            raise ValueError("Invalid tab")
+        number = tab_number(row["number"])
+        if number in seen:
+            raise ValueError("Duplicate tab")
+        seen.add(number)
+    return {"ok": True, "tabs": result["tabs"]}
+
+def select_tab(number):
+    result = browser_request("select_tab", number=tab_number(number))
+    if set(result) != {"version", "ok", "focused"} or result["focused"] != number:
+        raise ValueError("Browser did not confirm")
+    return {"ok": True, "focused": number}
+
 def magic_open(config, name):
     url = entry(config, "tools", name).get("url")
     if not isinstance(url, str) or len(url) > 2048 or re.search(r"[\s\\\x00-\x1f\x7f]", url):
@@ -156,7 +189,7 @@ def discover(config):
         caps = []
     drive = config.get("drive")
     tools = config.get("tools")
-    return {"ok": True, "readPublic": "read_public" in caps, "openRegistered": "open_registered" in caps and isinstance(tools, dict) and bool(tools),
+    return {"ok": True, **({"browserTabs": True} if "browser_tabs" in caps else {}), **({"readPublicSite": True} if "read_public_site" in caps else {}), "readPublic": "read_public" in caps, "openRegistered": "open_registered" in caps and isinstance(tools, dict) and bool(tools),
             "readDrive": isinstance(drive, dict) and drive.get("enabled") is True and isinstance(drive.get("files"), dict) and any(isinstance(v, dict) and v.get("allowModelRead") is True for v in drive["files"].values())}
 
 def main(args):
@@ -164,6 +197,12 @@ def main(args):
         config = private_config()
         if args == ["discover"]:
             result = discover(config)
+        elif len(args) == 2 and args[0] == "read-public-site":
+            result = read_public_site(args[1])
+        elif args == ["list-tabs"]:
+            result = list_tabs()
+        elif len(args) == 2 and args[0] == "select-tab" and re.fullmatch(r"[1-9][0-9]{0,5}", args[1]):
+            result = select_tab(int(args[1]))
         elif args == ["read-public"]:
             result = read_public()
         elif len(args) == 2 and args[0] == "open-registered":
