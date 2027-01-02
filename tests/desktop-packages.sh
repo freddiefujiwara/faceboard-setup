@@ -13,7 +13,7 @@ mkdir -p "$HOME/.config/systemd/user" "$tmp/bin"
 cat > "$HOME/.config/systemd/user/faceboard.service" <<'UNIT'
 [Service]
 WorkingDirectory=%h/.local/share/faceboard-app/app
-ExecStart=%h/.local/bin/mise exec node@24.24.0 -- %h/.local/share/faceboard-app/app/node_modules/.bin/faceboard serve --port 2525 --settings-command %h/.local/share/faceboard-app/app/node_modules/faceboard-setup/common/pending/settings/faceboard-settings
+ExecStart=%h/.local/bin/mise exec node@24.24.0 -- %h/.local/share/faceboard-app/app/node_modules/.bin/faceboard serve --port 2525 --settings-command %h/.local/share/faceboard-app/app/node_modules/faceboard-setup/common/pending/settings/faceboard-settings --browser-profile-dir %h/snap/chromium/common/faceboard-kiosk --browser-profile-dir %h/snap/chromium/common/faceboard-manual
 UNIT
 export PATH="$tmp/bin:$PATH"
 cat > "$tmp/bin/systemctl" <<'SH'

@@ -120,3 +120,8 @@ Fixed MANUAL_PUBLIC_* codes distinguish pipe readiness, missing home,
 focus success/failure, exact target confirmation, URL change, unconfirmed
 target, catalog registration, ineligible URL and DNS failure. They
 contain no target ID, URL, credentials or page data.
+
+Chromium also starts with `--remote-debugging-port=0` alongside the pipe.
+The random loopback DevTools endpoint is discovered by the faceboard
+server from the profile's `DevToolsActivePort` file for browser control
+(`POST /browser`); no fixed debugging port is exposed.

@@ -33,7 +33,9 @@ def config(home):
                 if line.startswith("NODE_VERSION="))
     base = (f"ExecStart=%h/.local/bin/mise exec node@{node} -- "
             "%h/.local/share/faceboard-app/app/node_modules/.bin/faceboard serve --port 2525 "
-            f"--settings-command {PACKAGE}/common/pending/settings/faceboard-settings")
+            f"--settings-command {PACKAGE}/common/pending/settings/faceboard-settings"
+            " --browser-profile-dir %h/snap/chromium/common/faceboard-kiosk"
+            " --browser-profile-dir %h/snap/chromium/common/faceboard-manual")
     original = no_symlink(home, UNIT)
     if original.is_symlink() or not original.is_file() or base not in original.read_text().splitlines():
         raise ValueError("The reviewed common bootstrap service is required.")

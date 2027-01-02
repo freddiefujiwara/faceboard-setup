@@ -31,7 +31,7 @@ def prepare(source):
             " writeFileSync(preferences,JSON.stringify(prefs),{mode:0o600});\n"
             " rmSync(sock,{force:true});\n"
             " const idle=setInterval(()=>{},60000);let shuttingDown=false,manual=null;\n"
-            " const args=['--user-data-dir='+manualProfile,'--ozone-platform=wayland','--no-first-run','--no-default-browser-check'];\n"
+            " const args=['--remote-debugging-port=0','--user-data-dir='+manualProfile,'--ozone-platform=wayland','--no-first-run','--no-default-browser-check'];\n"
             " function launchManual(url){const child=spawn('/snap/bin/chromium',[...args,url],{stdio:'inherit'});manual=child;console.log('MANUAL_BROWSER_LAUNCHED');\n"
             " child.once('error',()=>{if(manual===child)manual=null;clearInterval(idle);process.exit(1);});\n"
             " child.once('exit',()=>{if(manual===child)manual=null;if(shuttingDown)process.exit(0);console.log('MANUAL_BROWSER_CLOSED');});}\n"

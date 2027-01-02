@@ -20,7 +20,7 @@ def command(home, kiosk):
     # hidden home directories. Never reuse the user's regular browser profile.
     profile = home / "snap/chromium/common" / name
     flags = ["--kiosk", "--disable-overscroll-history-navigation"] if kiosk else ["--new-window"]
-    return ["/usr/bin/snap", "run", "chromium", "--ozone-platform=wayland",
+    return ["/usr/bin/snap", "run", "chromium", "--remote-debugging-port=0", "--ozone-platform=wayland",
             "--no-first-run", "--no-default-browser-check",
             "--user-data-dir=" + str(profile), *flags, "http://127.0.0.1:2525/"]
 

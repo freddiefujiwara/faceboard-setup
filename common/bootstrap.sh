@@ -97,7 +97,7 @@ installed=1
 Description=Faceboard display
 [Service]
 WorkingDirectory=%h/.local/share/faceboard-app/app
-ExecStart=%h/.local/bin/mise exec node@$node_version -- %h/.local/share/faceboard-app/app/node_modules/.bin/faceboard serve --port 2525 --settings-command %h/.local/share/faceboard-app/app/node_modules/faceboard-setup/common/pending/settings/faceboard-settings
+ExecStart=%h/.local/bin/mise exec node@$node_version -- %h/.local/share/faceboard-app/app/node_modules/.bin/faceboard serve --port 2525 --settings-command %h/.local/share/faceboard-app/app/node_modules/faceboard-setup/common/pending/settings/faceboard-settings --browser-profile-dir %h/snap/chromium/common/faceboard-kiosk --browser-profile-dir %h/snap/chromium/common/faceboard-manual
 Restart=on-failure
 [Install]
 WantedBy=default.target

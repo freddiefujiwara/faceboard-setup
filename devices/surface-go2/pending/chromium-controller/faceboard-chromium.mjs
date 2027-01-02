@@ -25,7 +25,7 @@ if(process.argv[2]==='open'){
  const preferences=join(defaultProfile,'Preferences');try{const pref=existsSync(preferences)?JSON.parse(readFileSync(preferences,'utf8')):{};pref.browser={...(pref.browser||{}),custom_chrome_frame:false,show_home_button:true};pref.homepage=start;pref.homepage_is_newtabpage=false;writeFileSync(preferences,JSON.stringify(pref),{mode:0o600});}catch{}
  rmSync(sock,{force:true});process.umask(0o077);
  const idle=setInterval(()=>{},60000);let shuttingDown=false,manual=null,manualCall=null,tracker=null,manualAvailable=false,manualReady=Promise.resolve(false);
- const manualArgs=['--user-data-dir='+manualProfile,'--ozone-platform=wayland','--no-first-run','--no-default-browser-check'];
+ const manualArgs=['--remote-debugging-port=0','--user-data-dir='+manualProfile,'--ozone-platform=wayland','--no-first-run','--no-default-browser-check'];
  let queue=Promise.resolve();
  const config=()=>localConfig(home);
  const diagnose=code=>console.log("MANUAL_PUBLIC_"+code);
@@ -102,7 +102,9 @@ if(process.argv[2]==='open'){
  });});});
  manualServer.listen(sock);
  // The normal browser profile remains unchanged. Only the primary
- // controller-owned browser gets a local debugging pipe; no TCP port.
+ // controller-owned browser gets a local debugging pipe plus a random
+ // loopback DevTools port (port 0) discovered via DevToolsActivePort
+ // by the faceboard server; no fixed TCP port is exposed.
  function launchManual(url){const child=spawn('/snap/bin/chromium',['--remote-debugging-pipe',...manualArgs,url],{stdio:['ignore','ignore','inherit','pipe','pipe']});manual=child;
  manualCall=browserPipe(child,message=>{
    tracker?.event(message);
@@ -125,7 +127,7 @@ if(process.argv[2]==='open'){
  process.on('SIGUSR2',()=>{if(shuttingDown)return;tracker?.clear();manualExternalId=null;if(!manual){launchManual('about:blank');return;}const child=spawn('/snap/bin/chromium',[...manualArgs,'--new-window','about:blank'],{stdio:'ignore'});child.on('error',()=>{});});
  await new Promise(()=>{});
  }
- const launchT=Date.now();const child=spawn('/snap/bin/chromium',['--remote-debugging-pipe','--user-data-dir='+profile,'--no-first-run','--no-default-browser-check','--disable-session-crashed-bubble','--overscroll-history-navigation=0','--disable-features=OverscrollHistoryNavigation,TouchpadOverscrollHistoryNavigation',...(test?['--headless']:[...(kiosk?['--kiosk']:[]),'--ozone-platform=wayland']),test?'about:blank':start],{stdio:['ignore','ignore','inherit','pipe','pipe']});
+ const launchT=Date.now();const child=spawn('/snap/bin/chromium',['--remote-debugging-pipe','--remote-debugging-port=0','--user-data-dir='+profile,'--no-first-run','--no-default-browser-check','--disable-session-crashed-bubble','--overscroll-history-navigation=0','--disable-features=OverscrollHistoryNavigation,TouchpadOverscrollHistoryNavigation',...(test?['--headless']:[...(kiosk?['--kiosk']:[]),'--ozone-platform=wayland']),test?'about:blank':start],{stdio:['ignore','ignore','inherit','pipe','pipe']});
  let buffer='',id=0;const pending=new Map(),listeners=new Set();
  function call(method,params={},sessionId){return new Promise((resolve,reject)=>{const i=++id;const timer=setTimeout(()=>{pending.delete(i);reject(Error('CDP timeout: '+method));},45000);pending.set(i,{resolve,reject,timer});child.stdio[3].write(JSON.stringify({id:i,method,params,...(sessionId?{sessionId}:{})})+'\0');});}
  child.stdio[4].on('data',chunk=>{buffer+=chunk.toString();let n;while((n=buffer.indexOf('\0'))>=0){const raw=buffer.slice(0,n);buffer=buffer.slice(n+1);try{const m=JSON.parse(raw);const p=pending.get(m.id);if(p){pending.delete(m.id);clearTimeout(p.timer);if(m.error)p.reject(Error(m.error.message));else p.resolve(m.result);}else for(const f of listeners)f(m);}catch{}}});

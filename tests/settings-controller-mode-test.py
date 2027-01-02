@@ -48,7 +48,7 @@ class ControllerModeTests(unittest.TestCase):
                     self.assertFalse(prefs["browser"]["custom_chrome_frame"])
                     self.assertTrue(prefs["browser"]["show_home_button"])
                     self.assertEqual(prefs["homepage"],"http://127.0.0.1:2525/")
-                    self.assertNotIn("--remote-debugging-port", " ".join(args))
+                    self.assertIn("--remote-debugging-port=0", args)
                 self.assertIn("--ozone-platform=wayland", args)
 
     def test_manual_socket_opens_tab_and_preferences_are_guaranteed(self):
