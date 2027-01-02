@@ -22,7 +22,7 @@ Start once from a fresh Ubuntu user account with an internet connection.
 Download the release installer and run it:
 
 ```sh
-curl -fsSL -o faceboard-install.sh https://raw.githubusercontent.com/freddiefujiwara/faceboard-setup/v0.1.17/install.sh
+curl -fsSL -o faceboard-install.sh https://raw.githubusercontent.com/freddiefujiwara/faceboard-setup/v0.1.18/install.sh
 bash faceboard-install.sh --apply
 ```
 
@@ -223,7 +223,7 @@ older browser controllers are not changed or accessed.
 ### Upgrade the reviewed Surface controller
 
 Keep Muse selected and end the current call. The following commands
-use the installed 0.1.17 package and do not restart any service:
+use the installed 0.1.18 package and do not restart any service:
 
 ```sh
 faceboard-setup capabilities --apply
