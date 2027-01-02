@@ -34,7 +34,7 @@ case "$1" in
     [[ "$*" == 'enable --now faceboard.service' ]]
     app="$HOME/.local/share/faceboard-app"
     # Start the actual installed CLI using the settings helper from the unit.
-    grep -Fq "ExecStart=%h/.local/bin/mise exec node@24.24.0 -- %h/.local/share/faceboard-app/app/node_modules/.bin/faceboard serve --port 2525 --settings-command %h/.local/share/faceboard-app/app/node_modules/faceboard-setup/common/pending/settings/faceboard-settings" "$HOME/.config/systemd/user/faceboard.service"
+    grep -Fq "ExecStart=%h/.local/bin/mise exec node@24.24.0 -- %h/.local/share/faceboard-app/app/node_modules/.bin/faceboard serve --port 2525 --settings-command %h/.local/share/faceboard-app/app/node_modules/faceboard-setup/common/pending/settings/faceboard-settings --browser-profile-dir %h/snap/chromium/common/faceboard-kiosk --browser-profile-dir %h/snap/chromium/common/faceboard-manual" "$HOME/.config/systemd/user/faceboard.service"
     "$app/app/node_modules/.bin/faceboard" serve --port 2525 --settings-command "$app/app/node_modules/faceboard-setup/common/pending/settings/faceboard-settings" > "$BOOTSTRAP_TEST_DIR/server.log" 2>&1 &
     echo "$!" > "$BOOTSTRAP_TEST_DIR/pid"
     ;;

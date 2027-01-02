@@ -27,7 +27,7 @@ def base(home):
     unit.write_text("WorkingDirectory=%h/.local/share/faceboard-app/app\n"
         "ExecStart=%h/.local/bin/mise exec node@24.24.0 -- "
         "%h/.local/share/faceboard-app/app/node_modules/.bin/faceboard serve --port 2525 "
-        "--settings-command %h/.local/share/faceboard-app/app/node_modules/faceboard-setup/common/pending/settings/faceboard-settings\n")
+        "--settings-command %h/.local/share/faceboard-app/app/node_modules/faceboard-setup/common/pending/settings/faceboard-settings --browser-profile-dir %h/snap/chromium/common/faceboard-kiosk --browser-profile-dir %h/snap/chromium/common/faceboard-manual\n")
     return unit
 
 class DesktopInstall(unittest.TestCase):
@@ -205,7 +205,8 @@ class BrowserMode(unittest.TestCase):
                 self.assertIn("--user-data-dir="+str(home/"snap/chromium/common"/expected),args)
                 self.assertEqual("--kiosk" in args,kiosk)
                 self.assertEqual("--new-window" in args,not kiosk)
-                self.assertFalse(any("no-sandbox" in a or "remote-debugging" in a for a in args))
+                self.assertIn("--remote-debugging-port=0",args)
+                self.assertFalse(any("no-sandbox" in a or ("remote-debugging" in a and a!="--remote-debugging-port=0") for a in args))
                 self.assertEqual(args[-1],"http://127.0.0.1:2525/")
 
     def test_modes_and_session_end(self):
