@@ -7,6 +7,7 @@ import { closeTarget } from './target-close.mjs';
 import { startCapabilityServer,localConfig } from './capability-server.mjs';
 import { readAnonymousText } from './public-text.mjs';
 import { manualPublic,browserPipe } from './manual-public.mjs';
+import {tabCatalog} from './tab-catalog.mjs';
 const home=process.env.HOME,runtime=process.env.XDG_RUNTIME_DIR,start='http://127.0.0.1:2525/';
 const test=process.argv.includes('--test'),sock=join(runtime,'faceboard-chromium.sock');
 function urlOf(value){const u=new URL(value);if(!['https:','http:'].includes(u.protocol)||u.username||u.password)throw Error('Invalid URL');return u.href;}
@@ -36,6 +37,7 @@ if(process.argv[2]==='open'){
    if(!await manualReady||!manualCall)throw Error('Browser unavailable');
    return (await call('Target.getTargets')).targetInfos.filter(t=>t.type==='page');
  }
+ const catalog=tabCatalog({pages:manualPages,activate:targetId=>call('Target.activateTarget',{targetId}),registered:()=>Object.values(config().tools||{}).map(x=>x?.url)});
  async function focusManual(command){
    const pages=await manualPages();let targetId;
    if(command==='FOCUS_HOME'){
@@ -57,7 +59,7 @@ if(process.argv[2]==='open'){
    // tracker or Chromium CLI. Recognize only one newly created exact target.
    for(let i=0;i<15;i++){
      const matches=(await manualPages()).filter(t=>!before.has(t.targetId)&&t.url===url);
-     if(matches.length===1){manualExternalId=matches[0].targetId;return;}
+     if(matches.length===1){manualExternalId=matches[0].targetId;void catalog.remember(manualExternalId,url).catch(()=>{});return;}
      if(matches.length>1)return;
      await new Promise(r=>setTimeout(r,100));
    }
@@ -86,15 +88,17 @@ if(process.argv[2]==='open'){
  function launchManual(url){const child=spawn('/snap/bin/chromium',['--remote-debugging-pipe',...manualArgs,url],{stdio:['ignore','ignore','inherit','pipe','pipe']});manual=child;
  manualCall=browserPipe(child,message=>{
    tracker?.event(message);
+   if(message.method==='Target.targetInfoChanged'){const t=message.params?.targetInfo;if(t)catalog.changed(t.targetId,t.url);}
+   if(message.method==='Target.targetDestroyed')catalog.forget(message.params?.targetId);
    if(message.method==='Target.targetDestroyed'){
      if(message.params?.targetId===manualExternalId)manualExternalId=null;
      if(message.params?.targetId===manualHomeId)manualHomeId=null;
    }
  });tracker=manualPublic({call,config,diagnose});const owned=tracker;manualAvailable=false;manualReady=manualCall('Browser.getVersion').then(()=>manualCall('Target.setDiscoverTargets',{discover:true})).then(()=>{manualAvailable=manual===child&&tracker===owned;return manualAvailable;}).catch(()=>{if(tracker===owned){tracker=null;manualAvailable=false;}return false;});console.log('MANUAL_BROWSER_LAUNCHED');
  child.once('error',()=>{if(manual===child){manual=null;manualCall=null;tracker=null;manualAvailable=false;}clearInterval(idle);process.exit(1);});
- child.once('exit',()=>{if(manual===child){tracker?.clear();manualHomeId=null;manualExternalId=null;manual=null;manualCall=null;tracker=null;manualAvailable=false;}if(shuttingDown)process.exit(0);console.log('MANUAL_BROWSER_CLOSED');});}
+ child.once('exit',()=>{if(manual===child){tracker?.clear();catalog.clear();manualHomeId=null;manualExternalId=null;manual=null;manualCall=null;tracker=null;manualAvailable=false;}if(shuttingDown)process.exit(0);console.log('MANUAL_BROWSER_CLOSED');});}
  try{
-   const capability=startCapabilityServer(runtime,{config:()=>{const c=config();return {...c,tools:{},publicPages:manualAvailable?c.publicPages:undefined};},snapshot:()=>tracker?.snapshot(),call,read:async args=>{try{return await readAnonymousText(args);}catch{diagnose("ANON_FAILED");throw Error("Public read unavailable");}},open:async()=>{throw Error('Not available in manual mode');}});
+   const capability=startCapabilityServer(runtime,{config:()=>{const c=config();return {...c,tools:{},publicPages:manualAvailable?c.publicPages:undefined};},snapshot:()=>tracker?.snapshot(),tabs:()=>manualAvailable?catalog:null,publicBrowse:()=>{const c=config();return manualAvailable&&c.version===1?c:null;},call,read:async args=>{try{return await readAnonymousText(args);}catch{diagnose("ANON_FAILED");throw Error("Public read unavailable");}},open:async()=>{throw Error('Not available in manual mode');}});
    capability.on('error',()=>{});
  }catch{}
  launchManual(start);
